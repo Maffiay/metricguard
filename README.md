@@ -148,4 +148,6 @@ console.log(report.summary.monthlyRiskUsd);
 
 ## License
 
-MIT for open-source CLI core. Optional Pro CI/Enterprise automation features unlocked offline via commercial ES256 key.
+Licensed under the [MIT License](./LICENSE).
+
+**Commercial Pro Features Note:** The open-source CLI scanner, all 16 detection rules, terminal/JSON reporting, and FinOps blast-radius estimator are MIT-licensed and free forever. Optional Pro Team / Org automation features (SARIF 2.1.0 CI Code Scanning export, Executive PDF-ready FinOps HTML reports, and Org CI baseline/budget policy gates) are unlocked locally offline with a signed ES256 commercial license key.
