@@ -129,7 +129,7 @@ jobs:
 
 MetricGuard uses **100% offline ES256 (ECDSA P-256) license verification** — no license server phone-home, works inside air-gapped CI runners and regulated VPCs.
 
-| Capability | Free MIT Core | Pro Team (`$29` one-time) | Pro Org (`$79` one-time) |
+| Capability | Free MIT Core | Single Tool Pro (`¥108` / ~$15 one-time) | All-5 DevOps Suite (`¥198` / ~$27 one-time) |
 |---|:---:|:---:|:---:|
 | All 16 cardinality & FinOps rules across 5 SDKs / 6 languages | Yes | Yes | Yes |
 | Terminal & JSON reports + exact `buckets + 2` Histogram `estimate` | Yes | Yes | Yes |
@@ -140,7 +140,14 @@ MetricGuard uses **100% offline ES256 (ECDSA P-256) license verification** — n
 | **Org Policy Engine (`.metricguard.json`)** — custom `allowLabels`, `blockLabels`, `customScale` | — | **Yes** | **Yes** |
 | **Legacy Debt Baseline (`--baseline` / `--write-baseline`)** — block ONLY new regressions | — | **Yes** | **Yes** |
 | **CI Budget Gate (`--budget-max-usd <N>`)** — fail PR if monthly bill risk exceeds `$N` | — | **Yes** | **Yes** |
-| Seat / Repo Scope | Unlimited | Up to 10 devs / 1 org | Unlimited devs & repos |
+| Seat / Repo Scope | Unlimited | 1 Team / MetricGuard Pro | All 5 DevOps Pro Tools (BackupGrid + MetricGuard v1.1 + PayPageGuard + RunnerBillGuard + ChronoLedger) |
+
+### Get Your Offline ES256 Pro License (One-Time, Zero Subscriptions)
+
+- **[Single Tool Lifetime Pro License (`¥108` / ~$15 USD one-time — WeChat Pay / Alipay via mbd.pub)](https://mbd.pub/o/bread/YZaZmZ1ubQ==)** — enter your team name & email in the pre-checkout form to receive your signed offline `ES256` key for MetricGuard v1.1 (zero subscriptions, zero telemetry).
+- **[All-5 Full-Stack DevOps Pro Suite (`¥198` / ~$27 USD one-time — Save 63%)](https://mbd.pub/o/bread/YZaZmZ1vZA==)** — unlocks **BackupGrid + MetricGuard v1.1 + PayPageGuard + RunnerBillGuard + ChronoLedger** with lifetime offline ES256 keys.
+- **Global USD / PayPal / Invoice Buyers**: Prefer USD PayPal or a direct company invoice? Email [`yao542223031@gmail.com`](mailto:yao542223031@gmail.com) with your team name and selected license for direct offline `ES256` key fulfillment.
+- *(Optional Companion)*: Pair with the **[3-in-1 Engineering Audit AI Skills Pack (`¥79`)](https://mbd.pub/o/bread/YZaZmZ1rZw==)** (API Sunset Auditor + PR Security Gate + Unit-Test Scaffolder).
 
 Verify your offline license locally:
 ```bash
