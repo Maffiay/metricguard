@@ -61,10 +61,11 @@ export function renderHtmlReport(report, licenseInfo = null) {
       <td>
         <div class="msg">${escapeHtml(f.message)}</div>
         ${f.snippet ? `<pre class="code-snip">${escapeHtml(f.snippet)}</pre>` : ''}
-        <div class="fix"><strong>Fix:</strong> ${escapeHtml(f.remediation)}</div>
+        <div class="fix"><strong>Fix:</strong> ${escapeHtml(f.remediation)}${f.boundedSubstitute ? `<pre class="code-snip" style="margin-top:6px">${escapeHtml(f.boundedSubstitute.snippet)}</pre>` : ''}</div>
       </td>
       <td class="num">
         <div><strong>~${fmtInt(f.impact.estimatedSeries)}</strong> series</div>
+        ${f.impact.histogramMath ? `<div class="sub">${escapeHtml(f.impact.histogramMath.formula)}</div>` : ''}
         <div class="sub">DD: ${escapeHtml(fmtUsd(f.impact.datadogMonthlyUsd))}/mo</div>
         <div class="sub">CW: ${escapeHtml(fmtUsd(f.impact.cloudwatchMonthlyUsd))}/mo</div>
         <div class="sub">GF: ${escapeHtml(fmtUsd(f.impact.grafanaMonthlyUsd))}/mo</div>
@@ -199,6 +200,18 @@ export function renderHtmlReport(report, licenseInfo = null) {
       <tbody id="findingsBody">${findingRows}</tbody>
     </table>`}
   </section>
+
+  ${report.guardrails ? `
+  <section class="card">
+    <h2>Runtime Guardrails (--guardrails)</h2>
+    <p class="sub">Offending labels: ${escapeHtml(report.guardrails.offendingLabels.join(', '))}</p>
+    <h3 style="font-size:13px;margin:12px 0 6px">1. Prometheus metric_relabel_configs (labeldrop)</h3>
+    <pre class="code-snip">${escapeHtml(report.guardrails.prometheusRelabelConfig)}</pre>
+    <h3 style="font-size:13px;margin:12px 0 6px">2. OpenTelemetry SDK View (attributeKeys allowlist)</h3>
+    <pre class="code-snip">${escapeHtml(report.guardrails.otelViewConfig)}</pre>
+    <h3 style="font-size:13px;margin:12px 0 6px">3. Prometheus Scrape-Target Cardinality Alert (scrape_samples_scraped)</h3>
+    <pre class="code-snip">${escapeHtml(report.guardrails.prometheusAlertRule)}</pre>
+  </section>` : ''}
 
   <footer>MetricGuard v${escapeHtml(report.version)} &middot; 100% Local Offline FinOps Static Analysis &middot; Zero Code Uploaded</footer>
 </div>

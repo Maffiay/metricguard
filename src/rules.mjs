@@ -148,11 +148,11 @@ export const RULES = Object.freeze({
     severity: 'medium',
     category: 'cartesian-explosion',
     cwe: 'CWE-400',
-    title: 'Histogram configured with > 20 buckets',
+    title: 'Histogram configured with > 20 buckets (combos x (buckets + 2) series)',
     description:
-      'Each histogram bucket generates a separate _bucket time series for every combination of metric labels. >20 buckets multiplies storage, RAM, and vendor custom-metric billing dramatically.',
+      'Each classic Prometheus Histogram emits (buckets + 2) time series per label combination: N explicit _bucket series plus mandatory _sum and _count series. Configuring >20 buckets multiplies storage, RAM, and vendor custom-metric billing dramatically.',
     remediation:
-      'Limit explicit histogram buckets to 8-15 SLO-aligned boundaries, or use native/exponential histograms.',
+      'Limit explicit histogram buckets to 8-15 SLO-aligned boundaries (remembering the +2 _sum/_count series per label combo), or migrate to Prometheus Native / OTel Exponential Histograms.',
     docsUrl: 'https://prometheus.io/docs/practices/histograms/',
   },
   MG010: {
@@ -254,3 +254,165 @@ export const SEVERITY_ORDER = Object.freeze({
   medium: 2,
   low: 1,
 });
+
+const UNBOUNDED_LABEL_RULES = new Set([
+  'MG001', 'MG002', 'MG004', 'MG005', 'MG011', 'MG012', 'MG013', 'MG014', 'MG015',
+]);
+
+/**
+ * Generates concrete, copy-paste bounded substitutes tailored to the detected offending label/expression.
+ * Returns null for non-label structural rules (MG003/MG006/MG007/MG008/MG009/MG010/MG016).
+ */
+export function getBoundedSubstituteHint({ ruleId, labelKey = '', evidence = '', valueExpr = '', sdk = 'generic' } = {}) {
+  if (!UNBOUNDED_LABEL_RULES.has(ruleId)) return null;
+
+  const normKey = String(labelKey || '')
+    .trim()
+    .replace(/^['"`]|['"`]$/g, '')
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/[\s.-]+/g, '_')
+    .toLowerCase();
+  const combined = `${normKey} ${String(evidence || '').toLowerCase()} ${String(valueExpr || '').toLowerCase()}`;
+  const displayLabel = normKey || String(evidence || 'label').split(/[=:]/)[0].trim() || 'label';
+
+  // 1. User / customer / account / tenant / org ID -> bounded tenant/plan tier bucket
+  if (/^(user_id|userid|user|uid|customer_id|customerid|cust_id|account_id|accountid|acct_id|tenant_id|tenantid|org_id|orgid|organization_id|workspace_id)$/.test(normKey) ||
+      /\b(user_id|userid|customer_id|customerid|tenant_id|tenantid|account_id|org_id)\b/.test(combined)) {
+    if (sdk === 'cloudwatch') {
+      return {
+        detectedLabel: displayLabel,
+        category: 'user-or-tenant-id',
+        replacementLabel: 'plan_tier',
+        summary: `Replace CloudWatch dimension "${displayLabel}" with a bounded tenant/tier bucket and move the raw ID to EMF setProperty() logs.`,
+        snippet: `const planTier = ['free', 'pro', 'enterprise'].includes(tenantTier) ? tenantTier : 'other'; metrics.setDimensions({ Service: 'app', PlanTier: planTier }); metrics.setProperty('${displayLabel}', rawId);`,
+      };
+    }
+    return {
+      detectedLabel: displayLabel,
+      category: 'user-or-tenant-id',
+      replacementLabel: 'plan_tier',
+      summary: `Replace unbounded "${displayLabel}" with a bounded tenant/tier bucket (<= 5 enum values) and log raw IDs in traces/structured logs.`,
+      snippet: `const planTier = ['free', 'pro', 'enterprise'].includes(user?.plan) ? user.plan : 'other'; // metric label: { plan_tier: planTier }`,
+    };
+  }
+
+  // 2. URL / path / route / express-prom-bundle -> req.route?.path or \d+ segment normalization
+  if (ruleId === 'MG002' || ruleId === 'MG014' ||
+      /^(url|full_url|raw_url|request_url|uri|path|route|query_string|referer|referrer)$/.test(normKey) ||
+      /\b(originalurl|req\.url|req\.path|r\.url\.path|full_path|requesturi)\b/.test(combined)) {
+    if (ruleId === 'MG014') {
+      return {
+        detectedLabel: 'path',
+        category: 'raw-url-path',
+        replacementLabel: 'route',
+        summary: 'Normalize dynamic ID/UUID path segments in express-prom-bundle via normalizePath instead of recording raw URLs.',
+        snippet: `promBundle({ includeMethod: true, includePath: true, normalizePath: [['^/([a-z0-9_-]+)/[0-9a-f-]{36}', '/$1/:uuid'], ['^/([a-z0-9_-]+)/\\\\d+', '/$1/:id']] })`,
+      };
+    }
+    return {
+      detectedLabel: displayLabel,
+      category: 'raw-url-path',
+      replacementLabel: 'route',
+      summary: `Replace raw URL/path "${displayLabel}" with matched req.route?.path or regex \\d+/UUID segment normalization (with "/unmatched" fallback).`,
+      snippet: `const route = req.route?.path || String(req.path || '/unmatched').replace(/\\/[0-9a-f-]{36}\\b/gi, '/:uuid').replace(/\\/\\d+\\b/g, '/:id'); // metric label: { route }`,
+    };
+  }
+
+  // 3. Error / exception message -> fixed error code enum
+  if (ruleId === 'MG004' || /\b(err\.message|error\.message|e\.message|err\.stack|err\.error\(\)|str\s*\(\s*e\s*\))/.test(combined) ||
+      /^(error|error_message|err_msg|reason|exception)$/.test(normKey)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'error-message',
+      replacementLabel: 'error_code',
+      summary: `Replace free-form error string "${displayLabel}" with a fixed error code enum and attach err.message to structured logs/traces.`,
+      snippet: `const ERROR_CODES = new Set(['TIMEOUT', 'VALIDATION', 'AUTH', 'RATE_LIMIT', 'DB_ERROR', 'UPSTREAM']); const errorCode = ERROR_CODES.has(err?.code) ? err.code : 'UNKNOWN'; // label: { error_code: errorCode }`,
+    };
+  }
+
+  // 4. User-Agent -> parsed UA family allowlist
+  if (/^(user_agent|useragent|ua)$/.test(normKey) || /\buser-agent\b|\buseragent\b/.test(combined)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'user-agent',
+      replacementLabel: 'ua_family',
+      summary: `Replace raw User-Agent "${displayLabel}" with a parsed UA family allowlist (chrome|safari|firefox|edge|bot|other).`,
+      snippet: `const rawUa = String(req.headers['user-agent'] || ''); const uaFamily = /bot|crawler|spider/i.test(rawUa) ? 'bot' : /edg\\//i.test(rawUa) ? 'edge' : /chrome/i.test(rawUa) ? 'chrome' : /firefox/i.test(rawUa) ? 'firefox' : /safari/i.test(rawUa) ? 'safari' : 'other';`,
+    };
+  }
+
+  // 5. IP address / X-Forwarded-For -> drop or hash-off-metric to structured logs
+  if (/^(ip|ip_address|ipaddress|client_ip|remote_ip|remote_addr|source_ip)$/.test(normKey) ||
+      /\b(req\.ip|req\.ips|remote_addr|remoteaddr|x-forwarded-for|clientip)\b/.test(combined)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'client-ip',
+      replacementLabel: 'edge_region (or drop)',
+      summary: `Drop raw IP "${displayLabel}" from metric labels (or keep only coarse region/ASN tier) and hash-off-metric to structured logs.`,
+      snippet: `// Drop IP from metric labels; hash off-metric in structured logs: logger.info({ ip_hash: crypto.createHash('sha256').update(ip + SALT).digest('hex').slice(0, 16) });`,
+    };
+  }
+
+  // 6. Email / PII -> drop completely or hash-off-metric to structured logs
+  if (ruleId === 'MG015' || PII_KEYS.has(normKey) || /\bemail\b/.test(combined)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'pii-field',
+      replacementLabel: 'drop (hash-off-metric)',
+      summary: `Drop PII "${displayLabel}" from immutable TSDB metric labels completely; hash-off-metric to structured logs and use coarse enums (e.g. account_type) on metrics.`,
+      snippet: `// Drop "${displayLabel}" from metric labels; emit bounded { account_type: 'b2b' | 'b2c' } and hash-off-metric to structured logs.`,
+    };
+  }
+
+  // 7. Timestamp -> drop (TSDB already records sample time)
+  if (ruleId === 'MG013' || TIMESTAMP_KEYS.has(normKey)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'timestamp',
+      replacementLabel: 'drop (TSDB-native)',
+      summary: `Drop timestamp label "${displayLabel}" — the TSDB already indexes every sample by timestamp.`,
+      snippet: `// Remove "${displayLabel}" from metric labels; use a bounded Histogram for age/latency buckets instead.`,
+    };
+  }
+
+  // 8. Ephemeral pod / container / instance / hostname -> stable service/workload/AZ
+  if (/^(pod_name|pod_id|container_id|instance_id|hostname|node_id)$/.test(normKey)) {
+    return {
+      detectedLabel: displayLabel,
+      category: 'ephemeral-host',
+      replacementLabel: 'service / az',
+      summary: `Replace churning host/pod label "${displayLabel}" with stable workload labels (service, deployment, az).`,
+      snippet: `// Replace ephemeral ${displayLabel} with stable labels: { service: process.env.SERVICE_NAME || 'api', az: process.env.AVAILABILITY_ZONE || 'unknown' }`,
+    };
+  }
+
+  // 9. Object spread / untrusted client input (MG005 / MG012)
+  if (ruleId === 'MG005' || ruleId === 'MG012') {
+    return {
+      detectedLabel: displayLabel,
+      category: 'untrusted-or-spread',
+      replacementLabel: 'explicit allowlist',
+      summary: `Never forward raw client input or object spread ("${displayLabel}") into metric labels; explicitly pick a finite allowlist with an "other" fallback.`,
+      snippet: `const ALLOWED_CHANNELS = new Set(['web', 'ios', 'android']); const channel = ALLOWED_CHANNELS.has(input?.channel) ? input.channel : 'other'; // label: { channel }`,
+    };
+  }
+
+  // 10. Per-request / per-order / trace / session / generic high-cardinality ID
+  if (sdk === 'cloudwatch') {
+    return {
+      detectedLabel: displayLabel,
+      category: 'entity-identifier',
+      replacementLabel: 'EMF setProperty() + bounded enum',
+      summary: `Drop high-cardinality CloudWatch dimension "${displayLabel}" ($0.30/metric/mo) -> move to metrics.setProperty() and keep Dimensions bounded.`,
+      snippet: `metrics.setDimensions({ Service: 'app', Stage: 'prod', Operation: 'checkout' }); metrics.setProperty('${displayLabel}', rawValue);`,
+    };
+  }
+
+  return {
+    detectedLabel: displayLabel,
+    category: 'entity-identifier',
+    replacementLabel: 'bounded enum / trace span',
+    summary: `Drop unbounded label "${displayLabel}" from metrics -> attach to structured logs or trace span attributes/exemplars and use a finite enum label (<= 20 values).`,
+    snippet: `// Move "${displayLabel}" off metrics to trace/logs (span.setAttribute('${displayLabel}', val)); keep metric labels bounded: { operation: 'checkout', status_class: '2xx' }.`,
+  };
+}

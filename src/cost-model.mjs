@@ -56,6 +56,38 @@ export const VENDOR_RATES = Object.freeze({
   otelDefaultCardinalityCap: 2000,
 });
 
+// Classic Prometheus Histogram default bucket count (prom-client / Go DefBuckets = 11 explicit bounds)
+export const DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS = 11;
+
+/**
+ * Exact Classic Prometheus Histogram time-series math:
+ * totalSeries = labelCombos × (buckets + 2)
+ * where +2 accounts for mandatory `_sum` and `_count` companion series per label combination.
+ */
+export function calcClassicHistogramSeries(labelCombos, bucketCount) {
+  const combos = Math.max(0, Math.floor(Number(labelCombos) || 0));
+  const buckets = Math.max(0, Math.floor(Number(bucketCount) || 0));
+  const extraSeriesPerCombo = 2; // _sum + _count
+  const perComboSeries = buckets + extraSeriesPerCombo;
+  const totalSeries = combos * perComboSeries;
+  const naiveSeries = combos * buckets;
+  const overheadSeries = totalSeries - naiveSeries;
+
+  return {
+    model: 'classic-prometheus-histogram',
+    labelCombos: combos,
+    buckets,
+    extraSeriesPerCombo,
+    extraSeriesNames: ['_sum', '_count'],
+    perComboSeries,
+    naiveSeries,
+    overheadSeries,
+    totalSeries,
+    formula: `${combos.toLocaleString('en-US')} combos x (${buckets} buckets + 2 [_sum, _count]) = ${totalSeries.toLocaleString('en-US')} series`,
+    explanation: `Classic Prometheus Histograms emit ${buckets} _bucket series plus +2 companion series (_sum and _count) per unique label combination (${perComboSeries} series/combo, +${overheadSeries.toLocaleString('en-US')} series vs naive combos x buckets).`,
+  };
+}
+
 /**
  * Computes AWS CloudWatch tiered monthly USD cost for N custom metrics.
  */
@@ -89,6 +121,8 @@ export function estimateFindingImpact(finding, profileName = 'startup', override
   const profile = { ...base, ...overrides };
 
   let estimatedSeries = 500;
+  let histogramMath = null;
+
   switch (finding.ruleId) {
     case 'MG001': // Unbounded identifier (userId, requestId, orderId, etc.)
       estimatedSeries = profile.activeUsers * 3; // e.g., user_id * 3 status codes
@@ -114,9 +148,13 @@ export function estimateFindingImpact(finding, profileName = 'startup', override
     case 'MG008': // >= 6 label dimensions Cartesian product
       estimatedSeries = Math.min(Math.pow(5, Math.max(6, finding.meta?.labelCount || 6)), 250000);
       break;
-    case 'MG009': // Excessive histogram buckets (> 20)
-      estimatedSeries = (finding.meta?.bucketCount || 30) * profile.routes * 3;
+    case 'MG009': { // Excessive histogram buckets (> 20) — exact combos x (buckets + 2)
+      const buckets = finding.meta?.bucketCount || 30;
+      const combos = profile.routes * 3;
+      histogramMath = calcClassicHistogramSeries(combos, buckets);
+      estimatedSeries = histogramMath.totalSeries;
       break;
+    }
     case 'MG010': // Missing OTel MeterProvider cardinalityLimit / views
       estimatedSeries = 2000; // Threshold at which OTel silently overflows
       break;
@@ -142,13 +180,26 @@ export function estimateFindingImpact(finding, profileName = 'startup', override
       estimatedSeries = 1000;
   }
 
+  // Exact Classic Prometheus Histogram series explosion for any unbounded-label finding on a Histogram
+  if (
+    !histogramMath &&
+    estimatedSeries > 0 &&
+    finding.meta?.isHistogram &&
+    finding.ruleId !== 'MG006' &&
+    finding.ruleId !== 'MG016'
+  ) {
+    const buckets = finding.meta?.bucketCount || DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS;
+    histogramMath = calcClassicHistogramSeries(estimatedSeries, buckets);
+    estimatedSeries = histogramMath.totalSeries;
+  }
+
   const datadogMonthlyUsd = roundUsd(estimatedSeries * VENDOR_RATES.datadogPerSeriesUsd);
   const cloudwatchMonthlyUsd = calcCloudWatchMonthlyUsd(estimatedSeries);
   const grafanaMonthlyUsd = roundUsd(estimatedSeries * VENDOR_RATES.grafanaPerSeriesUsd);
   const prometheusRamMb = Math.round(((estimatedSeries * VENDOR_RATES.prometheusRamKbPerSeries) / 1024) * 10) / 10;
   const triggersOtelOverflow = estimatedSeries > VENDOR_RATES.otelDefaultCardinalityCap;
 
-  return {
+  const impact = {
     profile: profile.name,
     estimatedSeries,
     datadogMonthlyUsd,
@@ -157,6 +208,10 @@ export function estimateFindingImpact(finding, profileName = 'startup', override
     prometheusRamMb,
     triggersOtelOverflow,
   };
+  if (histogramMath) {
+    impact.histogramMath = histogramMath;
+  }
+  return impact;
 }
 
 /**
@@ -174,6 +229,7 @@ export function aggregateCostSummary(findings, profileName = 'startup', override
   const totalGrafanaMonthlyUsd = roundUsd(totalEstimatedSeries * VENDOR_RATES.grafanaPerSeriesUsd);
   const totalPrometheusRamMb = Math.round(((totalEstimatedSeries * VENDOR_RATES.prometheusRamKbPerSeries) / 1024) * 10) / 10;
   const otelOverflowFindings = enriched.filter((f) => f.impact.triggersOtelOverflow).length;
+  const histogramFindings = enriched.filter((f) => Boolean(f.impact.histogramMath)).length;
 
   const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
   const bySdk = {};
@@ -202,6 +258,8 @@ export function aggregateCostSummary(findings, profileName = 'startup', override
     },
     totalPrometheusRamMb,
     otelOverflowFindings,
+    histogramFindings,
+    histogramMathModel: 'combos * (buckets + 2) [_bucket + _sum + _count]',
     findings: enriched,
   };
 }

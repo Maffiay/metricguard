@@ -45,7 +45,7 @@ export function renderSarifReport(report, licenseInfo = null) {
     ruleId: f.ruleId,
     level: mapSarifLevel(f.severity),
     message: {
-      text: `${f.message} [Est. ~${f.impact.estimatedSeries.toLocaleString('en-US')} series | Datadog $${f.impact.datadogMonthlyUsd.toFixed(2)}/mo | CloudWatch $${f.impact.cloudwatchMonthlyUsd.toFixed(2)}/mo]. Fix: ${f.remediation}`,
+      text: `${f.message} [Est. ~${f.impact.estimatedSeries.toLocaleString('en-US')} series${f.impact.histogramMath ? ` (${f.impact.histogramMath.formula})` : ''} | Datadog $${f.impact.datadogMonthlyUsd.toFixed(2)}/mo | CloudWatch $${f.impact.cloudwatchMonthlyUsd.toFixed(2)}/mo]. Fix: ${f.remediation}${f.boundedSubstitute ? ` Example: ${f.boundedSubstitute.snippet}` : ''}`,
     },
     locations: [
       {
@@ -75,6 +75,8 @@ export function renderSarifReport(report, licenseInfo = null) {
       grafanaMonthlyUsd: f.impact.grafanaMonthlyUsd,
       prometheusRamMb: f.impact.prometheusRamMb,
       triggersOtelOverflow: f.impact.triggersOtelOverflow,
+      ...(f.impact.histogramMath ? { histogramMath: f.impact.histogramMath } : {}),
+      ...(f.boundedSubstitute ? { boundedSubstitute: f.boundedSubstitute } : {}),
     },
   }));
 

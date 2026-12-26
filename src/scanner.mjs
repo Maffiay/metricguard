@@ -6,17 +6,24 @@ import {
   RULES,
   SEVERITY_ORDER,
   TIMESTAMP_KEYS,
+  getBoundedSubstituteHint,
 } from './rules.mjs';
 import {
+  METRICGUARD_VERSION,
   collectFiles,
   detectLanguage,
   fingerprintFinding,
+  getGitDiffFiles,
   getLineSnippet,
   indexToLineCol,
   stripCommentsPreserveLines,
   toPosixPath,
 } from './utils.mjs';
-import { aggregateCostSummary } from './cost-model.mjs';
+import {
+  DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS,
+  aggregateCostSummary,
+} from './cost-model.mjs';
+import { buildRuntimeGuardrails } from './policy.mjs';
 
 const SDK_PATTERNS = [
   {
@@ -306,7 +313,87 @@ function findMetricVariables(cleanCode) {
   while ((m = goDeclRe.exec(cleanCode)) !== null) {
     vars.add(m[1]);
   }
+  // Go var decl: var reqCounter = promauto.NewCounterVec(...)
+  const goVarDeclRe =
+    /\bvar\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:promauto|prometheus)\.New(?:Counter|Histogram|Gauge|Summary)(?:Vec)?\s*\(/g;
+  while ((m = goVarDeclRe.exec(cleanCode)) !== null) {
+    vars.add(m[1]);
+  }
   return vars;
+}
+
+/**
+ * Extracts explicit bucket count from a Prometheus/OTel Histogram constructor config block.
+ */
+function extractBucketCountFromText(text) {
+  // JS/TS: buckets: [...] or Go: Buckets: []float64{...} or Python: buckets=[...] / buckets=(...)
+  const propIdx = text.search(/\b[Bb]uckets\s*[:=]\s*/);
+  if (propIdx !== -1) {
+    const sepIdx = text.slice(propIdx).search(/[:=]/);
+    const afterSep = text.slice(propIdx + sepIdx + 1).trim();
+    if (afterSep.startsWith('[')) {
+      const bBlk = extractBalanced(afterSep, 0, '[', ']');
+      if (bBlk) {
+        const items = splitTopLevel(bBlk.text.slice(1, -1));
+        if (items.length > 0) return items.length;
+      }
+    } else if (afterSep.startsWith('(')) {
+      const bBlk = extractBalanced(afterSep, 0, '(', ')');
+      if (bBlk) {
+        const items = splitTopLevel(bBlk.text.slice(1, -1));
+        if (items.length > 0) return items.length;
+      }
+    } else {
+      const goFloatSlice = afterSep.match(/^\[\]float(?:64|32)\s*\{/);
+      if (goFloatSlice) {
+        const braceIdx = afterSep.indexOf('{');
+        const bBlk = extractBalanced(afterSep, braceIdx, '{', '}');
+        if (bBlk) {
+          const items = splitTopLevel(bBlk.text.slice(1, -1));
+          if (items.length > 0) return items.length;
+        }
+      }
+      const genBuckets = afterSep.match(/(?:linearBuckets|exponentialBuckets|LinearBuckets|ExponentialBuckets)\s*\([^,]+,[^,]+,\s*(\d+)\s*\)/);
+      if (genBuckets) return Number(genBuckets[1]);
+    }
+  }
+  return null;
+}
+
+/**
+ * Tracks declared Prometheus Histogram variables (with bucket counts) and Summary variables.
+ */
+function findPrometheusHistogramsAndSummaries(cleanCode) {
+  const histograms = new Map();
+  const summaries = new Set();
+
+  const patterns = [
+    /(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*new\s+(?:[A-Za-z_$][\w$]*\.)?(Histogram|Summary)\s*\(/g,
+    /^[\t ]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:prometheus_client\.)?(Histogram|Summary)\s*\(/gm,
+    /\b(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(?:promauto|prometheus)\.New(Histogram|Summary)(?:Vec)?\s*\(/g,
+  ];
+
+  for (const re of patterns) {
+    let m;
+    while ((m = re.exec(cleanCode)) !== null) {
+      const varName = m[1];
+      const kind = m[2];
+      if (kind === 'Summary') {
+        summaries.add(varName);
+        continue;
+      }
+      const openIdx = cleanCode.indexOf('(', m.index);
+      const blk = extractBalanced(cleanCode, openIdx, '(', ')');
+      const parsedBuckets = blk ? extractBucketCountFromText(blk.text) : null;
+      histograms.set(varName, {
+        isHistogram: true,
+        bucketCount: parsedBuckets ?? DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS,
+        explicitBuckets: parsedBuckets !== null,
+      });
+    }
+  }
+
+  return { histograms, summaries };
 }
 
 /**
@@ -367,9 +454,17 @@ export function scanSourceText(source, relFile, options = {}) {
     if (seen.has(dedupeKey)) return;
     seen.add(dedupeKey);
 
+    const resolvedSdk = primarySdkFor(sdks, sdkHint);
     const snippet = getLineSnippet(rawLines, line);
     const fingerprint = fingerprintFinding(relFile, ruleId, evidence, snippet);
-    findings.push({
+    const boundedSubstitute = getBoundedSubstituteHint({
+      ruleId,
+      labelKey: meta.labelKey || '',
+      evidence,
+      valueExpr: meta.valueExpr || '',
+      sdk: resolvedSdk,
+    });
+    const finding = {
       ruleId,
       ruleName: rule.name,
       severity: rule.severity,
@@ -377,9 +472,10 @@ export function scanSourceText(source, relFile, options = {}) {
       cwe: rule.cwe,
       title: rule.title,
       message: detail || rule.description,
-      remediation: rule.remediation,
+      remediation: boundedSubstitute ? boundedSubstitute.summary : rule.remediation,
+      boundedSubstitute,
       docsUrl: rule.docsUrl,
-      sdk: primarySdkFor(sdks, sdkHint),
+      sdk: resolvedSdk,
       file: toPosixPath(relFile),
       line,
       column,
@@ -387,12 +483,24 @@ export function scanSourceText(source, relFile, options = {}) {
       snippet,
       fingerprint,
       meta,
-    });
+    };
+    if (meta.labelKey) {
+      finding.labelKey = String(meta.labelKey);
+    } else if (boundedSubstitute?.detectedLabel) {
+      finding.labelKey = boundedSubstitute.detectedLabel;
+    }
+    findings.push(finding);
   };
 
-  const inspectLabelEntry = (entry, charIndex, sdkHint, isCloudWatch = false) => {
+  const inspectLabelEntry = (entry, charIndex, sdkHint, isCloudWatch = false, extraMeta = null) => {
     const normKey = normalizeKey(entry.key);
+    const rawKey = String(entry.key || '').replace(/^['"`]|['"`]$/g, '').trim();
     const val = String(entry.value || '');
+    const baseMeta = {
+      ...(extraMeta || {}),
+      ...(rawKey && !/^arg\d+$/i.test(rawKey) ? { labelKey: rawKey } : {}),
+      ...(val ? { valueExpr: val.slice(0, 80) } : {}),
+    };
 
     // MG005: Spread dynamic object
     if (entry.kind === 'spread' || SPREAD_OBJECT_RE.test(val)) {
@@ -402,6 +510,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         entry.key || val.slice(0, 40),
         `Unvalidated object spread (${entry.key || val.slice(0, 40)}) passed directly into metric labels.`,
+        baseMeta,
       );
       return;
     }
@@ -414,6 +523,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         `${entry.key || 'url'}=${val.slice(0, 45)}`,
         `Raw un-normalized URL expression (${val.slice(0, 45)}) passed into metric label "${entry.key || 'url'}".`,
+        { ...baseMeta, labelKey: baseMeta.labelKey || 'url' },
       );
       return;
     }
@@ -425,6 +535,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         `${entry.key || 'error'}=${val.slice(0, 45)}`,
         `Unbounded exception message (${val.slice(0, 45)}) passed into metric label "${entry.key || 'error'}".`,
+        { ...baseMeta, labelKey: baseMeta.labelKey || 'error' },
       );
       return;
     }
@@ -436,6 +547,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         entry.key || val.slice(0, 40),
         `Timestamp value (${entry.key || val.slice(0, 40)}) attached as metric label — creates a new series every tick.`,
+        { ...baseMeta, labelKey: baseMeta.labelKey || 'timestamp' },
       );
       return;
     }
@@ -447,6 +559,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         `${entry.key || 'input'}=${val.slice(0, 45)}`,
         `Untrusted client input (${val.slice(0, 45)}) passed directly into metric label "${entry.key || 'input'}" (Cardinality DoS risk).`,
+        { ...baseMeta, labelKey: baseMeta.labelKey || (/user-agent/i.test(val) ? 'user_agent' : /ip|remote/i.test(val) ? 'ip' : 'input') },
       );
       return;
     }
@@ -459,6 +572,7 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         entry.key,
         `PII / sensitive field "${entry.key}" passed as metric label — immutable TSDB GDPR hazard + cardinality explosion.`,
+        baseMeta,
       );
       return;
     }
@@ -472,6 +586,7 @@ export function scanSourceText(source, relFile, options = {}) {
           'cloudwatch',
           entry.key,
           `AWS CloudWatch dimension "${entry.key}" is unbounded ($0.30/custom metric/month). Move to EMF setProperty() instead.`,
+          baseMeta,
         );
       } else {
         emit(
@@ -480,6 +595,7 @@ export function scanSourceText(source, relFile, options = {}) {
           sdkHint,
           entry.key,
           `Unbounded high-cardinality identifier "${entry.key}" used as metric label.`,
+          baseMeta,
         );
       }
       return;
@@ -495,11 +611,12 @@ export function scanSourceText(source, relFile, options = {}) {
         isCloudWatch ? 'cloudwatch' : sdkHint,
         `${entry.key || 'label'}:${valHighCard[1]}`,
         `High-cardinality value "${valHighCard[1]}" assigned to metric label "${entry.key || 'label'}".`,
+        { ...baseMeta, labelKey: baseMeta.labelKey || valHighCard[1] },
       );
     }
   };
 
-  const inspectLabelContainer = (argText, charIndex, sdkHint, isCloudWatch = false) => {
+  const inspectLabelContainer = (argText, charIndex, sdkHint, isCloudWatch = false, extraMeta = null) => {
     const entries = extractLabelEntries(argText);
     // MG008: >= 6 dimensions
     const keyCount = entries.filter((e) => e.kind === 'kv' || e.kind === 'labelName' || e.kind === 'tag').length;
@@ -510,17 +627,18 @@ export function scanSourceText(source, relFile, options = {}) {
         sdkHint,
         `${keyCount} dimensions`,
         `Metric attaches ${keyCount} label dimensions (>= 6) — Cartesian product can multiply series exponentially.`,
-        { labelCount: keyCount },
+        { ...(extraMeta || {}), labelCount: keyCount },
       );
     }
     for (const entry of entries) {
-      inspectLabelEntry(entry, charIndex, sdkHint, isCloudWatch);
+      inspectLabelEntry(entry, charIndex, sdkHint, isCloudWatch, extraMeta);
     }
   };
 
   // -------------------------------------------------------------------------
   // PASS 1: Prometheus / OTel Instrument Constructors & Configs
   // -------------------------------------------------------------------------
+  const { histograms: histogramVars, summaries: summaryVars } = findPrometheusHistogramsAndSummaries(cleanCode);
   const promCtorRe = /\b(?:new\s+(?:[A-Za-z_$][\w$]*\.)?(Counter|Histogram|Gauge|Summary)|(?:promauto|prometheus)\.New(Counter|Histogram|Gauge|Summary)(?:Vec)?|(?<![.\w])(Counter|Histogram|Gauge|Summary))\s*\(/g;
   let m;
   while ((m = promCtorRe.exec(cleanCode)) !== null) {
@@ -530,6 +648,14 @@ export function scanSourceText(source, relFile, options = {}) {
     if (!blk) continue;
     const argsStr = blk.text.slice(1, -1);
     const args = splitTopLevel(argsStr);
+    const parsedHistBuckets = kind === 'Histogram' ? extractBucketCountFromText(blk.text) : null;
+    const histMeta = kind === 'Histogram'
+      ? {
+          isHistogram: true,
+          bucketCount: parsedHistBuckets ?? DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS,
+          explicitBuckets: parsedHistBuckets !== null,
+        }
+      : null;
 
     // MG006: Instantiated inside request handler or loop
     if (isInsideHandlerOrLoop(cleanCode, m.index)) {
@@ -582,7 +708,7 @@ export function scanSourceText(source, relFile, options = {}) {
         const arrStart = cfg.indexOf('[', lnIdx);
         const arrBlk = extractBalanced(cfg, arrStart, '[', ']');
         if (arrBlk) {
-          inspectLabelContainer(arrBlk.text, cfgBase + lnIdx, 'prometheus', false);
+          inspectLabelContainer(arrBlk.text, cfgBase + lnIdx, 'prometheus', false, histMeta);
         }
       }
 
@@ -600,8 +726,8 @@ export function scanSourceText(source, relFile, options = {}) {
                 cfgBase + bIdx,
                 'prometheus',
                 `${count} buckets`,
-                `Histogram defines ${count} explicit buckets (> 20), multiplying active series count by ${count}x.`,
-                { bucketCount: count },
+                `Histogram defines ${count} explicit buckets (> 20) — classic Prometheus Histograms emit ${count + 2} series per label combo (${count} _bucket + _sum + _count).`,
+                { isHistogram: true, bucketCount: count, explicitBuckets: true },
               );
             }
           }
@@ -614,8 +740,8 @@ export function scanSourceText(source, relFile, options = {}) {
               cfgBase + bIdx,
               'prometheus',
               `${count} buckets`,
-              `Histogram generates ${count} buckets (> 20), multiplying active series count by ${count}x.`,
-              { bucketCount: count },
+              `Histogram generates ${count} buckets (> 20) — classic Prometheus Histograms emit ${count + 2} series per label combo (${count} _bucket + _sum + _count).`,
+              { isHistogram: true, bucketCount: count, explicitBuckets: true },
             );
           }
         }
@@ -628,26 +754,46 @@ export function scanSourceText(source, relFile, options = {}) {
         emit('MG003', m.index, 'prometheus', args[0].slice(0, 50), `Dynamic metric name (${args[0].slice(0, 50)}) in Python Prometheus ${kind}.`);
       }
       for (const a of args.slice(2)) {
+        const bucketsArg = a.match(/^buckets\s*=\s*(\[[\s\S]*\]|\([\s\S]*\))$/i);
+        if (bucketsArg) {
+          const bCount = splitTopLevel(bucketsArg[1].slice(1, -1)).length;
+          if (bCount > 20) {
+            emit(
+              'MG009',
+              m.index,
+              'prometheus',
+              `${bCount} buckets`,
+              `Python Histogram defines ${bCount} buckets (> 20) — emits ${bCount + 2} series per label combo (${bCount} _bucket + _sum + _count).`,
+              { isHistogram: true, bucketCount: bCount, explicitBuckets: true },
+            );
+          }
+          continue;
+        }
         const cleanArg = a.replace(/^(?:labelnames|labels)\s*=\s*/i, '');
         if (cleanArg.startsWith('[')) {
-          if (/^buckets\s*=/.test(a)) {
-            const bCount = splitTopLevel(cleanArg.slice(1, -1)).length;
-            if (bCount > 20) {
-              emit('MG009', m.index, 'prometheus', `${bCount} buckets`, `Python Histogram defines ${bCount} buckets (> 20).`, { bucketCount: bCount });
-            }
-          } else {
-            inspectLabelContainer(cleanArg, m.index, 'prometheus', false);
-          }
+          inspectLabelContainer(cleanArg, m.index, 'prometheus', false, histMeta);
         }
       }
     }
 
-    // Go prometheus.NewCounterVec(Opts{...}, []string{"user_id", ...})
-    if (language === 'go' && args.length >= 2) {
-      const sliceMatch = args[1].match(/\[\]string\s*\{([\s\S]*)\}/);
-      if (sliceMatch) {
-        const fakeArr = `[${sliceMatch[1]}]`;
-        inspectLabelContainer(fakeArr, m.index, 'prometheus', false);
+    // Go prometheus.NewCounterVec / NewHistogramVec(Opts{...}, []string{"user_id", ...})
+    if (language === 'go' && args.length >= 1) {
+      if (kind === 'Histogram' && parsedHistBuckets && parsedHistBuckets > 20) {
+        emit(
+          'MG009',
+          m.index,
+          'prometheus',
+          `${parsedHistBuckets} buckets`,
+          `Go Histogram defines ${parsedHistBuckets} buckets (> 20) — emits ${parsedHistBuckets + 2} series per label combo (${parsedHistBuckets} _bucket + _sum + _count).`,
+          { isHistogram: true, bucketCount: parsedHistBuckets, explicitBuckets: true },
+        );
+      }
+      if (args.length >= 2) {
+        const sliceMatch = args[1].match(/\[\]string\s*\{([\s\S]*)\}/);
+        if (sliceMatch) {
+          const fakeArr = `[${sliceMatch[1]}]`;
+          inspectLabelContainer(fakeArr, m.index, 'prometheus', false, histMeta);
+        }
       }
     }
   }
@@ -753,6 +899,12 @@ export function scanSourceText(source, relFile, options = {}) {
           ? 'opentelemetry'
           : 'prometheus';
 
+    const callHistMeta = histogramVars.has(rootVar)
+      ? histogramVars.get(rootVar)
+      : (sdkHint === 'prometheus' && (method === 'observe' || method === 'startTimer') && !summaryVars.has(rootVar)
+        ? { isHistogram: true, bucketCount: DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS, explicitBuckets: false }
+        : null);
+
     // MG007: Datadog DogStatsD .histogram(...) 5x-6x multiplier
     if (isDogStatsd && method === 'histogram') {
       emit(
@@ -788,14 +940,14 @@ export function scanSourceText(source, relFile, options = {}) {
       // Sentry options object: { tags: { ... } }
       const sentryTags = a.match(/\btags\s*:\s*(\{[\s\S]*\}|\[[\s\S]*\])/);
       if (sentryTags) {
-        inspectLabelContainer(sentryTags[1], m.index, sdkHint, false);
+        inspectLabelContainer(sentryTags[1], m.index, sdkHint, false, callHistMeta);
         continue;
       }
 
       // Python keyword tags=[...] or attributes={...}
       const namedBag = a.match(/^(?:tags|attributes|labels)\s*=\s*(\{[\s\S]*\}|\[[\s\S]*\])$/);
       if (namedBag) {
-        inspectLabelContainer(namedBag[1], m.index, sdkHint, false);
+        inspectLabelContainer(namedBag[1], m.index, sdkHint, false, callHistMeta);
         continue;
       }
 
@@ -807,10 +959,10 @@ export function scanSourceText(source, relFile, options = {}) {
         /^prometheus\.Labels\s*\{/.test(a) ||
         /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(a)
       ) {
-        inspectLabelContainer(a, m.index, sdkHint, false);
+        inspectLabelContainer(a, m.index, sdkHint, false, callHistMeta);
       } else if (method === 'labels' || method === 'WithLabelValues') {
         // Positional labels: counter.labels(req.originalUrl, user.id).inc()
-        inspectLabelEntry({ kind: 'valueOnly', key: `arg${ai + 1}`, value: a }, m.index, sdkHint, false);
+        inspectLabelEntry({ kind: 'valueOnly', key: `arg${ai + 1}`, value: a }, m.index, sdkHint, false, callHistMeta);
       }
     }
   }
@@ -876,7 +1028,22 @@ export function scanPath(targetPath, options = {}) {
   const scaleProfile = options.scale || policy?.scale || 'startup';
   const scaleOverrides = policy?.customScale || {};
 
-  const files = collectFiles(absTarget, { ignore });
+  let files;
+  let diffMeta = null;
+  if (options.diff) {
+    const baseRef = typeof options.diff === 'string' ? options.diff : undefined;
+    const diffRes = getGitDiffFiles(absTarget, { baseRef, ignore });
+    files = diffRes.files;
+    diffMeta = {
+      requestedRef: diffRes.requestedRef,
+      resolvedRef: diffRes.resolvedRef,
+      mergeBase: diffRes.mergeBase,
+      changedFilesCount: diffRes.changedFilesCount,
+      scannableFilesCount: diffRes.files.length,
+    };
+  } else {
+    files = collectFiles(absTarget, { ignore });
+  }
   const isSingleFile = fs.existsSync(absTarget) && fs.statSync(absTarget).isFile();
 
   let allFindings = [];
@@ -923,9 +1090,9 @@ export function scanPath(targetPath, options = {}) {
 
   const summary = aggregateCostSummary(allFindings, scaleProfile, scaleOverrides);
 
-  return {
+  const report = {
     tool: 'metricguard',
-    version: '1.0.0',
+    version: METRICGUARD_VERSION,
     scannedAt: new Date().toISOString(),
     target: isSingleFile ? path.basename(absTarget) : '.',
     filesInspected: files.length,
@@ -935,4 +1102,13 @@ export function scanPath(targetPath, options = {}) {
     summary,
     findings: summary.findings,
   };
+
+  if (diffMeta) {
+    report.diff = diffMeta;
+  }
+  if (options.guardrails) {
+    report.guardrails = buildRuntimeGuardrails(summary.findings, { policy });
+  }
+
+  return report;
 }

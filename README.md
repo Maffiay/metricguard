@@ -34,27 +34,38 @@ General security SAST tools look for SQL injection and secrets — not cardinali
 
 ---
 
-## Quickstart (Free MIT Core)
+## Quickstart (Free MIT Core — v1.1.0)
 
 ```bash
 # Scan current repository (zero install)
 npx metricguard scan .
 
-# Run on included multi-language examples
-npx metricguard scan ./examples
+# Day-1 legacy repo adoption: gate ONLY files changed in Git diff (no pre-existing debt noise!)
+npx metricguard --diff origin/main --fail-on critical
+
+# Scan + emit ready-to-paste Prometheus labeldrop, OTel View & scrape alert guardrails
+npx metricguard scan ./examples --guardrails
 
 # Scan with Growth scale model (50k MAU) and fail CI on medium+ hazards
 npx metricguard scan ./src --scale growth --fail-on medium
 
-# Machine-readable JSON output
-npx metricguard scan ./src --format json --out metricguard-report.json
+# Machine-readable JSON output (includes boundedSubstitute, histogramMath & guardrails)
+npx metricguard scan ./src --format json --guardrails --out metricguard-report.json
 
-# Instant Cardinality Cost Blast-Radius Calculator
+# Instant Cardinality Cost Blast-Radius Calculator (with exact classic Histogram buckets + 2 math!)
 npx metricguard estimate --users 10000 --routes 10 --statuses 3 --hosts 3
+npx metricguard estimate --users 1000 --routes 10 --statuses 3 --hosts 2 --buckets 12
 
 # View all 16 rules
 npx metricguard rules
 ```
+
+### What's New in v1.1.0
+
+1. **Exact Classic Prometheus Histogram Math (`combos × (buckets + 2)`)**: Auditing Prometheus `Histogram` constructors/observations and running `estimate --buckets <N>` computes exact time-series blast radius including the mandatory `+2` companion `_sum` and `_count` series per label combination (`_bucket` + `_sum` + `_count`) rather than naive `combos × buckets`.
+2. **Tailored Bounded-Substitute Fix Hints**: Every unbounded-label finding prints a concrete copy-paste bounded replacement tailored to the detected label (`user_id` -> tenant/plan tier bucket; `url`/`path` -> `req.route?.path` or `\d+`/UUID normalization; `error`/`message` -> fixed error code enum; `user_agent` -> parsed UA family; `ip`/`email` -> drop or hash-off-metric to structured logs).
+3. **Runtime Guardrails Export (`--guardrails`)**: Generates copy-paste production runtime safety configs for detected offending labels in both terminal and JSON output: (a) Prometheus `metric_relabel_configs` `action: labeldrop`, (b) OpenTelemetry SDK `View` `attributeKeys` allowlist, and (c) Prometheus `scrape_samples_scraped` cardinality alert rules.
+4. **Native Git Diff Gating (`--diff [git-ref]`)**: Zero-dependency `git diff --name-only` gating (defaults to `HEAD` with `origin/main` fallback) so legacy repos can run `metricguard --diff origin/main --fail-on critical` on day 1 without triggering pre-existing debt.
 
 ---
 
@@ -70,7 +81,7 @@ npx metricguard rules
 | `MG006` | HIGH | Metric instrument (`new Counter()`, `meter.createHistogram()`) instantiated inside HTTP handler or loop |
 | `MG007` | HIGH | Datadog DogStatsD legacy `.histogram()` (5×–6× custom metric multiplier) instead of `.distribution()` |
 | `MG008` | HIGH | Excessive label dimensions (`>= 6` labels on one metric — Cartesian explosion risk) |
-| `MG009` | MEDIUM | Histogram configured with `> 20` buckets (`buckets × series` multiplication) |
+| `MG009` | MEDIUM | Histogram configured with `> 20` buckets (`combos × (buckets + 2)` `_bucket` + `_sum` + `_count`) |
 | `MG010` | MEDIUM | OpenTelemetry `new MeterProvider()` missing explicit `views` or `cardinalityLimit` guard |
 | `MG011` | HIGH | AWS CloudWatch EMF `putDimensions` / `PutMetricData` using unbounded dimensions (`$0.30/metric/mo`) |
 | `MG012` | HIGH | Untrusted client input (`User-Agent`, `X-Forwarded-For`, `req.query`, `req.ip`) in metric label (Cardinality DoS) |
@@ -121,8 +132,9 @@ MetricGuard uses **100% offline ES256 (ECDSA P-256) license verification** — n
 | Capability | Free MIT Core | Pro Team (`$29` one-time) | Pro Org (`$79` one-time) |
 |---|:---:|:---:|:---:|
 | All 16 cardinality & FinOps rules across 5 SDKs / 6 languages | Yes | Yes | Yes |
-| Terminal & JSON reports + `estimate` blast-radius calculator | Yes | Yes | Yes |
-| `--fail-on <severity>` CI exit codes | Yes | Yes | Yes |
+| Terminal & JSON reports + exact `buckets + 2` Histogram `estimate` | Yes | Yes | Yes |
+| Tailored bounded-substitute hints + `--guardrails` runtime safety export | Yes | Yes | Yes |
+| Native Git diff gating (`--diff [git-ref]`) + `--fail-on <severity>` CI exit codes | Yes | Yes | Yes |
 | **SARIF 2.1.0 Export** (GitHub Code Scanning + GitLab SAST PR annotations) | — | **Yes** | **Yes** |
 | **Executive PDF-Ready FinOps HTML Audit Report** (with SVG vendor cost chart) | — | **Yes** | **Yes** |
 | **Org Policy Engine (`.metricguard.json`)** — custom `allowLabels`, `blockLabels`, `customScale` | — | **Yes** | **Yes** |

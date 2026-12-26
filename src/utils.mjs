@@ -1,6 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+export const METRICGUARD_VERSION = '1.1.0';
 
 export const SUPPORTED_EXTENSIONS = new Set([
   '.js', '.mjs', '.cjs', '.jsx',
@@ -248,4 +251,189 @@ export function getLineSnippet(lines, lineNum) {
 export function fingerprintFinding(relFile, ruleId, evidence, normalizedSnippet) {
   const normalized = `${toPosixPath(relFile)}|${ruleId}|${String(evidence || '').toLowerCase()}|${String(normalizedSnippet || '').replace(/\s+/g, ' ').trim()}`;
   return crypto.createHash('sha256').update(normalized).digest('hex').slice(0, 24);
+}
+
+function runGitSafe(args, cwd) {
+  return execFileSync('git', args, {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+}
+
+function gitRefExists(repoRoot, ref) {
+  try {
+    runGitSafe(['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], repoRoot);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function validateGitRef(ref) {
+  const trimmed = String(ref || '').trim();
+  if (!trimmed) {
+    throw new Error('Git diff ref cannot be empty.');
+  }
+  if (trimmed.startsWith('-')) {
+    throw new Error(`Invalid git ref "${trimmed}": ref must not start with "-".`);
+  }
+  if (/[\s\0;&|`$<>]/.test(trimmed)) {
+    throw new Error(`Invalid git ref "${trimmed}": contains disallowed characters.`);
+  }
+  return trimmed;
+}
+
+/**
+ * Resolves scannable source files changed in Git relative to baseRef (default: HEAD, fallback origin/main).
+ * Strictly uses execFileSync('git', [...]) with array arguments and ZERO shell interpolation.
+ */
+export function getGitDiffFiles(targetPath, options = {}) {
+  const absTarget = path.resolve(targetPath);
+  if (!fs.existsSync(absTarget)) {
+    throw new Error(`Target path does not exist: ${targetPath}`);
+  }
+  const targetStat = fs.statSync(absTarget);
+  const searchCwd = targetStat.isFile() ? path.dirname(absTarget) : absTarget;
+  const ignorePatterns = options.ignore || [];
+
+  let repoRoot;
+  try {
+    repoRoot = path.resolve(runGitSafe(['rev-parse', '--show-toplevel'], searchCwd).trim());
+  } catch {
+    throw new Error(`Cannot use --diff: "${targetPath}" is not inside a Git repository.`);
+  }
+
+  const requestedRef = typeof options.baseRef === 'string' && options.baseRef.trim()
+    ? validateGitRef(options.baseRef)
+    : null;
+
+  const collectForRef = (ref) => {
+    let compareCommit = ref;
+    let mergeBase = null;
+    if (ref !== 'HEAD') {
+      try {
+        const mb = runGitSafe(['merge-base', ref, 'HEAD'], repoRoot).trim();
+        if (mb) {
+          mergeBase = mb;
+          compareCommit = mb;
+        }
+      } catch {
+        // Shallow clone or unrelated history — compare directly against ref
+      }
+    }
+
+    const diffOut = runGitSafe(
+      ['-c', 'core.quotepath=false', 'diff', '--name-only', '--diff-filter=ACMR', compareCommit, '--'],
+      repoRoot,
+    );
+    const untrackedOut = runGitSafe(
+      ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard'],
+      repoRoot,
+    );
+    const relSet = new Set();
+    for (const line of `${diffOut}\n${untrackedOut}`.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed) relSet.add(trimmed);
+    }
+    return { relFiles: [...relSet].sort(), mergeBase };
+  };
+
+  let resolvedRef = null;
+  let mergeBase = null;
+  let relFiles = [];
+
+  if (requestedRef) {
+    if (!gitRefExists(repoRoot, requestedRef)) {
+      throw new Error(`Git ref "${requestedRef}" not found in repository.`);
+    }
+    resolvedRef = requestedRef;
+    const res = collectForRef(requestedRef);
+    relFiles = res.relFiles;
+    mergeBase = res.mergeBase;
+  } else {
+    // Default: HEAD (captures staged + unstaged + untracked local changes);
+    // if working tree is clean vs HEAD, fall back to origin/main (or origin/master).
+    const hasHead = gitRefExists(repoRoot, 'HEAD');
+    if (hasHead) {
+      resolvedRef = 'HEAD';
+      const headRes = collectForRef('HEAD');
+      relFiles = headRes.relFiles;
+      mergeBase = headRes.mergeBase;
+      if (relFiles.length === 0) {
+        for (const fallback of ['origin/main', 'origin/master']) {
+          if (gitRefExists(repoRoot, fallback)) {
+            resolvedRef = fallback;
+            const fbRes = collectForRef(fallback);
+            relFiles = fbRes.relFiles;
+            mergeBase = fbRes.mergeBase;
+            break;
+          }
+        }
+      }
+    } else if (gitRefExists(repoRoot, 'origin/main')) {
+      resolvedRef = 'origin/main';
+      const fbRes = collectForRef('origin/main');
+      relFiles = fbRes.relFiles;
+      mergeBase = fbRes.mergeBase;
+    } else {
+      resolvedRef = 'WORKING_TREE';
+      const stagedOut = runGitSafe(
+        ['-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--diff-filter=ACMR'],
+        repoRoot,
+      );
+      const untrackedOut = runGitSafe(
+        ['-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard'],
+        repoRoot,
+      );
+      const relSet = new Set();
+      for (const line of `${stagedOut}\n${untrackedOut}`.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed) relSet.add(trimmed);
+      }
+      relFiles = [...relSet].sort();
+    }
+  }
+
+  const scannableFiles = [];
+  for (const relFromRepo of relFiles) {
+    const absFile = path.resolve(repoRoot, relFromRepo);
+    if (!fs.existsSync(absFile)) continue;
+
+    let st;
+    try {
+      st = fs.lstatSync(absFile);
+    } catch {
+      continue;
+    }
+    if (st.isSymbolicLink() || !st.isFile() || st.size > MAX_FILE_BYTES) continue;
+
+    if (targetStat.isFile()) {
+      if (path.resolve(absFile).toLowerCase() !== path.resolve(absTarget).toLowerCase()) continue;
+    } else {
+      const relToTarget = path.relative(absTarget, absFile);
+      if (relToTarget.startsWith('..') || path.isAbsolute(relToTarget)) continue;
+      const posixRel = toPosixPath(relToTarget);
+      const segments = posixRel.split('/');
+      if (segments.slice(0, -1).some((seg) => DEFAULT_IGNORE_DIRS.has(seg))) continue;
+      if (ignorePatterns.some((pat) => matchesSimpleGlob(posixRel, pat))) continue;
+    }
+
+    const baseName = path.basename(absFile);
+    const ext = path.extname(baseName).toLowerCase();
+    if (!SUPPORTED_EXTENSIONS.has(ext) || shouldIgnoreFileName(baseName)) continue;
+
+    scannableFiles.push(absFile);
+  }
+
+  scannableFiles.sort((a, b) => a.localeCompare(b));
+
+  return {
+    repoRoot,
+    requestedRef: requestedRef || 'auto',
+    resolvedRef,
+    mergeBase,
+    changedFilesCount: relFiles.length,
+    files: scannableFiles,
+  };
 }

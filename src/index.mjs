@@ -1,8 +1,21 @@
-export { RULES, SEVERITY_ORDER, HIGH_CARDINALITY_KEYS, PII_KEYS, TIMESTAMP_KEYS } from './rules.mjs';
+export {
+  RULES,
+  SEVERITY_ORDER,
+  HIGH_CARDINALITY_KEYS,
+  PII_KEYS,
+  TIMESTAMP_KEYS,
+  getBoundedSubstituteHint,
+} from './rules.mjs';
 export { scanPath, scanSourceText } from './scanner.mjs';
+export {
+  METRICGUARD_VERSION,
+  getGitDiffFiles,
+} from './utils.mjs';
 export {
   SCALE_PROFILES,
   VENDOR_RATES,
+  DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS,
+  calcClassicHistogramSeries,
   calcCloudWatchMonthlyUsd,
   estimateFindingImpact,
   aggregateCostSummary,
@@ -20,6 +33,8 @@ export {
   loadPolicyFile,
   loadBaselineFile,
   writeBaselineFile,
+  buildRuntimeGuardrails,
+  renderGuardrailsText,
 } from './policy.mjs';
 export { renderTerminalReport } from './reporters/terminal.mjs';
 export { renderJsonReport } from './reporters/json.mjs';

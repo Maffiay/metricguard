@@ -5,9 +5,11 @@ import { RULES, SEVERITY_ORDER } from '../src/rules.mjs';
 import { scanPath } from '../src/scanner.mjs';
 import {
   VENDOR_RATES,
+  calcClassicHistogramSeries,
   calcCloudWatchMonthlyUsd,
   roundUsd,
 } from '../src/cost-model.mjs';
+import { METRICGUARD_VERSION } from '../src/utils.mjs';
 import {
   hasProFeature,
   resolveLicenseToken,
@@ -25,7 +27,9 @@ import { renderJsonReport } from '../src/reporters/json.mjs';
 import { renderSarifReport } from '../src/reporters/sarif.mjs';
 import { renderHtmlReport } from '../src/reporters/html.mjs';
 
-const VERSION = '1.0.0';
+const VERSION = METRICGUARD_VERSION;
+
+const BOOLEAN_FLAGS = new Set(['help', 'version', 'no-color', 'json', 'guardrails', 'force', 'histogram']);
 
 function printHelp() {
   console.log(`
@@ -34,6 +38,7 @@ Catches high-cardinality metric explosions BEFORE merge (OpenTelemetry, Promethe
 
 USAGE:
   metricguard scan [path] [options]
+  metricguard --diff [git-ref] [--fail-on <severity>] [--guardrails]
   metricguard estimate --users <N> --routes <N> [--hosts <N>] [--statuses <N>] [--buckets <N>]
   metricguard rules [--json]
   metricguard init [--out .metricguard.json]
@@ -42,6 +47,8 @@ USAGE:
 SCAN OPTIONS (FREE MIT CORE):
   --format <terminal|json|sarif|html>   Output format (default: terminal; sarif & html require Pro)
   --out <file>                          Write report output to a file
+  --diff [git-ref]                      Git diff gate: scan only files changed vs <git-ref> (default: HEAD / origin/main)
+  --guardrails                          Emit ready-to-paste Prometheus labeldrop, OTel View & scrape alert guardrails
   --scale <startup|growth|enterprise>   FinOps blast-radius scale profile (default: startup)
   --vendor <all|datadog|cloudwatch|grafana|prometheus>
                                         Focus vendor for budget gate (default: all)
@@ -59,11 +66,23 @@ PRO TEAM ($29) / ORG ($79) OFFLINE ES256 OPTIONS:
 
 EXAMPLES:
   npx metricguard scan .
-  npx metricguard scan ./src --scale growth --fail-on medium
+  npx metricguard --diff origin/main --fail-on critical
+  npx metricguard scan ./src --guardrails --scale growth --fail-on medium
   npx metricguard estimate --users 10000 --routes 10 --statuses 3 --hosts 3
+  npx metricguard estimate --users 1000 --routes 10 --statuses 3 --hosts 2 --buckets 12
   METRICGUARD_LICENSE=MG1.... npx metricguard scan . --format sarif --out metricguard.sarif
   METRICGUARD_LICENSE=MG1.... npx metricguard scan . --format html --out finops-audit.html --budget-max-usd 500
 `.trim());
+}
+
+function isLikelyPathToken(tok) {
+  return (
+    tok === '.' ||
+    tok === '..' ||
+    tok.startsWith('./') ||
+    tok.startsWith('../') ||
+    tok.includes('\\')
+  );
 }
 
 function parseArgs(argv) {
@@ -94,12 +113,26 @@ function parseArgs(argv) {
         i += 1;
       } else {
         key = tok.slice(2);
-        val = argv[i + 1];
-        if (val === undefined || val.startsWith('--')) {
+        if (BOOLEAN_FLAGS.has(key)) {
           val = true;
           i += 1;
+        } else if (key === 'diff') {
+          const next = argv[i + 1];
+          if (next === undefined || next.startsWith('-') || isLikelyPathToken(next)) {
+            val = true;
+            i += 1;
+          } else {
+            val = next;
+            i += 2;
+          }
         } else {
-          i += 2;
+          val = argv[i + 1];
+          if (val === undefined || val.startsWith('--')) {
+            val = true;
+            i += 1;
+          } else {
+            i += 2;
+          }
         }
       }
       if (key === 'ignore' && typeof val === 'string') {
@@ -131,9 +164,12 @@ function runEstimate(flags) {
   const routes = Math.max(1, Number(flags.routes ?? 10));
   const statuses = Math.max(1, Number(flags.statuses ?? 3));
   const hosts = Math.max(1, Number(flags.hosts ?? 3));
-  const buckets = Math.max(1, Number(flags.buckets ?? 1));
+  const hasBuckets = flags.buckets !== undefined || Boolean(flags.histogram);
+  const buckets = hasBuckets ? Math.max(1, Number(flags.buckets ?? 11)) : 1;
 
-  const series = users * routes * statuses * hosts * buckets;
+  const combos = users * routes * statuses * hosts;
+  const histogramMath = hasBuckets ? calcClassicHistogramSeries(combos, buckets) : null;
+  const series = histogramMath ? histogramMath.totalSeries : combos;
   const dd = roundUsd(series * VENDOR_RATES.datadogPerSeriesUsd);
   const cw = calcCloudWatchMonthlyUsd(series);
   const gf = roundUsd(series * VENDOR_RATES.grafanaPerSeriesUsd);
@@ -141,8 +177,10 @@ function runEstimate(flags) {
   const otelOverflow = series > VENDOR_RATES.otelDefaultCardinalityCap;
 
   const out = {
-    inputs: { users, routes, statuses, hosts, buckets },
+    inputs: { users, routes, statuses, hosts, buckets: hasBuckets ? buckets : 1, isClassicHistogram: hasBuckets },
+    labelCombos: combos,
     activeSeries: series,
+    ...(histogramMath ? { histogramMath } : {}),
     monthlyUsd: { datadog: dd, cloudwatch: cw, grafana: gf },
     annualUsd: { datadog: roundUsd(dd * 12), cloudwatch: roundUsd(cw * 12), grafana: roundUsd(gf * 12) },
     prometheusHeadRamMb: ramMb,
@@ -155,7 +193,12 @@ function runEstimate(flags) {
   }
 
   console.log('\nMetricGuard Cardinality Cost Blast-Radius Calculator');
-  console.log(`Formula: ${users.toLocaleString('en-US')} users x ${routes} routes x ${statuses} statuses x ${hosts} hosts x ${buckets} buckets`);
+  if (histogramMath) {
+    console.log(`Formula: ${users.toLocaleString('en-US')} users x ${routes} routes x ${statuses} statuses x ${hosts} hosts = ${combos.toLocaleString('en-US')} combos x (${buckets} buckets + 2 [_sum, _count])`);
+    console.log(`Histogram Overhead        : ${histogramMath.explanation}`);
+  } else {
+    console.log(`Formula: ${users.toLocaleString('en-US')} users x ${routes} routes x ${statuses} statuses x ${hosts} hosts`);
+  }
   console.log(`Active Time Series        : ${series.toLocaleString('en-US')}`);
   console.log(`Datadog Custom Metrics    : $${dd.toLocaleString('en-US', { minimumFractionDigits: 2 })}/mo ($${(dd * 12).toLocaleString('en-US', { minimumFractionDigits: 2 })}/yr @ $5/100)`);
   console.log(`AWS CloudWatch Metrics    : $${cw.toLocaleString('en-US', { minimumFractionDigits: 2 })}/mo (tiered $0.30-$0.02/metric)`);
@@ -247,6 +290,8 @@ function runScan(positionals, flags) {
     baseline,
     ignore: flags.ignore,
     scale: typeof flags.scale === 'string' ? flags.scale : undefined,
+    diff: flags.diff !== undefined ? flags.diff : undefined,
+    guardrails: Boolean(flags.guardrails),
   });
 
   if (typeof flags['write-baseline'] === 'string') {
@@ -308,7 +353,20 @@ function main() {
     console.log(VERSION);
     return;
   }
-  if (flags.help || positionals.length === 0) {
+  if (flags.help) {
+    printHelp();
+    return;
+  }
+  if (positionals.length === 0) {
+    if (flags.diff !== undefined || flags.guardrails) {
+      try {
+        runScan(['.'], flags);
+      } catch (err) {
+        console.error(`Error: ${err.message}`);
+        process.exit(1);
+      }
+      return;
+    }
     printHelp();
     return;
   }
