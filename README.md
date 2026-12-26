@@ -1,0 +1,151 @@
+# MetricGuard
+
+**Stop a 1-line `user_id` or `req.originalUrl` metric label from causing a $45,000/month Datadog / CloudWatch bill or OOM-killing Prometheus.**
+
+[![Node >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](./package.json)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+
+**MetricGuard** is a **zero-dependency, 100% offline** static analysis & observability FinOps CLI linter that scans your source code *before merge* to catch high-cardinality metric explosions across:
+
+- **OpenTelemetry** (`@opentelemetry/api`, `@opentelemetry/sdk-metrics`, Python `opentelemetry.metrics`, Go `otel/metric`)
+- **Prometheus** (`prom-client`, `@prometheus-io/client`, `express-prom-bundle`, Python `prometheus_client`, Go `client_golang`)
+- **Datadog** (`hot-shots`, `dd-trace`, `datadog-metrics`, DogStatsD)
+- **AWS CloudWatch** (`aws-embedded-metrics`, `PutMetricDataCommand`, Python `boto3`)
+- **Sentry Metrics** (`@sentry/node` `Sentry.metrics.*`)
+
+No code leaves your machine. Zero telemetry. Zero runtime dependencies.
+
+---
+
+## Why MetricGuard?
+
+Every observability platform bills (or runs out of RAM) on **unique active time series** (`metric_name × host × every unique label value`):
+
+| Vendor | 2026 Public Overage Rate | 1 Rogue `user_id` Tag (10k users × 10 routes × 3 statuses × 3 hosts = 900k series) |
+|---|---|---|
+| **Datadog Custom Metrics** | `$5 / 100 metrics / mo` (`$0.05/series`) | **$45,000 / month** |
+| **AWS CloudWatch Metrics** | `$0.30` (first 10k), `$0.10` (10k–250k), `$0.05` (250k–1M) | **$59,500 / month** |
+| **Grafana Cloud Metrics** | `$6.50 / 1,000 active series / mo` | **$5,850 / month** |
+| **Self-Hosted Prometheus** | `~3 KB RAM / active series` (head block) | **~2.6 GB RAM spike -> OOM kill** |
+| **OpenTelemetry Metrics SDK** | Default `cardinalityLimit: 2,000` | **Silent `otel.metric.overflow=true` blinding alerts** |
+
+General security SAST tools look for SQL injection and secrets — not cardinality bombs. Vendor dashboards only warn you *after* the surprise invoice arrives. **MetricGuard stops the PR before it merges.**
+
+---
+
+## Quickstart (Free MIT Core)
+
+```bash
+# Scan current repository (zero install)
+npx metricguard scan .
+
+# Run on included multi-language examples
+npx metricguard scan ./examples
+
+# Scan with Growth scale model (50k MAU) and fail CI on medium+ hazards
+npx metricguard scan ./src --scale growth --fail-on medium
+
+# Machine-readable JSON output
+npx metricguard scan ./src --format json --out metricguard-report.json
+
+# Instant Cardinality Cost Blast-Radius Calculator
+npx metricguard estimate --users 10000 --routes 10 --statuses 3 --hosts 3
+
+# View all 16 rules
+npx metricguard rules
+```
+
+---
+
+## 16 Built-in Deterministic Rules (`MG001`–`MG016`)
+
+| ID | Severity | Hazard Detected |
+|---|---|---|
+| `MG001` | CRITICAL | Unbounded identifier (`user_id`, `request_id`, `order_id`, `tenant_id`, `uuid`, `ip`, `trace_id`, etc.) used as metric label |
+| `MG002` | CRITICAL | Raw un-normalized HTTP URL (`req.url`, `req.originalUrl`, `r.URL.Path`, `request.full_path`) in metric label |
+| `MG003` | CRITICAL | Dynamic string interpolation (template literal / f-string / concat / `fmt.Sprintf`) inside metric name |
+| `MG004` | HIGH | Unbounded exception message (`err.message`, `e.stack`, `str(e)`, `err.Error()`) in metric label |
+| `MG005` | HIGH | Unvalidated object spread (`{ ...req.query }`, `{ ...metadata }`, `**kwargs`) into metric labels |
+| `MG006` | HIGH | Metric instrument (`new Counter()`, `meter.createHistogram()`) instantiated inside HTTP handler or loop |
+| `MG007` | HIGH | Datadog DogStatsD legacy `.histogram()` (5×–6× custom metric multiplier) instead of `.distribution()` |
+| `MG008` | HIGH | Excessive label dimensions (`>= 6` labels on one metric — Cartesian explosion risk) |
+| `MG009` | MEDIUM | Histogram configured with `> 20` buckets (`buckets × series` multiplication) |
+| `MG010` | MEDIUM | OpenTelemetry `new MeterProvider()` missing explicit `views` or `cardinalityLimit` guard |
+| `MG011` | HIGH | AWS CloudWatch EMF `putDimensions` / `PutMetricData` using unbounded dimensions (`$0.30/metric/mo`) |
+| `MG012` | HIGH | Untrusted client input (`User-Agent`, `X-Forwarded-For`, `req.query`, `req.ip`) in metric label (Cardinality DoS) |
+| `MG013` | MEDIUM | Timestamp / `Date.now()` / `toISOString()` / `time.time()` used as metric label |
+| `MG014` | MEDIUM | `express-prom-bundle` enabled with `includePath: true` without `normalizePath` |
+| `MG015` | MEDIUM | PII / sensitive data (`email`, `phone`, `ssn`, `credit_card`, `authorization`) leaked into immutable TSDB labels |
+| `MG016` | LOW | Prometheus metric naming convention violation (camelCase/hyphens or missing `_total` on Counter) |
+
+### Inline Suppression
+
+```ts
+// metricguard-ignore MG001
+dogstatsd.increment('custom.metric', 1, { tenant_id: boundedEnterpriseEnum });
+```
+
+---
+
+## GitHub Actions CI Integration
+
+```yaml
+name: MetricGuard FinOps Gate
+on: [pull_request]
+jobs:
+  cardinality-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run MetricGuard
+        env:
+          METRICGUARD_LICENSE: ${{ secrets.METRICGUARD_LICENSE }} # Optional Pro key
+        run: |
+          npx metricguard@latest scan . --scale growth --fail-on high --format sarif --out metricguard.sarif --budget-max-usd 500
+      - uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: metricguard.sarif
+```
+
+---
+
+## Free MIT Core vs. MetricGuard Pro (Offline ES256 License)
+
+MetricGuard uses **100% offline ES256 (ECDSA P-256) license verification** — no license server phone-home, works inside air-gapped CI runners and regulated VPCs.
+
+| Capability | Free MIT Core | Pro Team (`$29` one-time) | Pro Org (`$79` one-time) |
+|---|:---:|:---:|:---:|
+| All 16 cardinality & FinOps rules across 5 SDKs / 6 languages | Yes | Yes | Yes |
+| Terminal & JSON reports + `estimate` blast-radius calculator | Yes | Yes | Yes |
+| `--fail-on <severity>` CI exit codes | Yes | Yes | Yes |
+| **SARIF 2.1.0 Export** (GitHub Code Scanning + GitLab SAST PR annotations) | — | **Yes** | **Yes** |
+| **Executive PDF-Ready FinOps HTML Audit Report** (with SVG vendor cost chart) | — | **Yes** | **Yes** |
+| **Org Policy Engine (`.metricguard.json`)** — custom `allowLabels`, `blockLabels`, `customScale` | — | **Yes** | **Yes** |
+| **Legacy Debt Baseline (`--baseline` / `--write-baseline`)** — block ONLY new regressions | — | **Yes** | **Yes** |
+| **CI Budget Gate (`--budget-max-usd <N>`)** — fail PR if monthly bill risk exceeds `$N` | — | **Yes** | **Yes** |
+| Seat / Repo Scope | Unlimited | Up to 10 devs / 1 org | Unlimited devs & repos |
+
+Verify your offline license locally:
+```bash
+npx metricguard verify-license --license "$METRICGUARD_LICENSE"
+```
+
+---
+
+## Programmatic API
+
+```js
+import { scanPath, renderSarifReport } from 'metricguard';
+
+const report = scanPath('./src', { scale: 'growth' });
+console.log(report.summary.monthlyRiskUsd);
+```
+
+## License
+
+MIT for open-source CLI core. Optional Pro CI/Enterprise automation features unlocked offline via commercial ES256 key.

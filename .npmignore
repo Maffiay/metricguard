@@ -1,0 +1,7 @@
+test/
+*.tgz
+*.pem
+*private*
+.metricguard.license
+.DS_Store
+Thumbs.db

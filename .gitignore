@@ -1,0 +1,7 @@
+node_modules/
+*.tgz
+*.pem
+*.key
+.metricguard.license
+.DS_Store
+Thumbs.db

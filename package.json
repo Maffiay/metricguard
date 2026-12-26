@@ -1,0 +1,55 @@
+{
+  "name": "metricguard",
+  "version": "1.0.0",
+  "description": "Zero-dependency observability FinOps & high-cardinality metric explosion static linter CLI for OpenTelemetry, Prometheus, Datadog, AWS CloudWatch, and Sentry.",
+  "type": "module",
+  "bin": {
+    "metricguard": "./bin/metricguard.mjs"
+  },
+  "main": "./src/index.mjs",
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "examples/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {},
+  "scripts": {
+    "test": "node --test test/metricguard.test.mjs",
+    "demo": "node bin/metricguard.mjs scan examples",
+    "pack:check": "npm pack --dry-run"
+  },
+  "keywords": [
+    "opentelemetry",
+    "prometheus",
+    "datadog",
+    "cloudwatch",
+    "grafana",
+    "cardinality",
+    "high-cardinality",
+    "finops",
+    "observability",
+    "metrics",
+    "linter",
+    "static-analysis",
+    "sarif",
+    "cli"
+  ],
+  "author": "MetricGuard Maintainers",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Maffiay/metricguard.git"
+  },
+  "homepage": "https://github.com/Maffiay/metricguard#readme",
+  "bugs": {
+    "url": "https://github.com/Maffiay/metricguard/issues"
+  }
+}
