@@ -1,0 +1,3040 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>MetricGuard v1.1.0 — Observability FinOps Calculator &amp; Cardinality Linter Playground</title>
+<meta name="description" content="Stop a 1-line user_id or req.url metric label from causing a $45,000/mo Datadog or CloudWatch bill. Interactive Prometheus buckets+2 bill calculator, in-browser static linter, and copy-paste --guardrails YAML." />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%230ea5e9'/%3E%3Cstop offset='100%25' stop-color='%236366f1'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='14' fill='%230b1120'/%3E%3Cpath d='M32 7L53 16v15c0 13.5-8.9 23.4-21 26.8C19.9 54.4 11 44.5 11 31V16L32 7z' fill='none' stroke='url(%23g)' stroke-width='4' stroke-linejoin='round'/%3E%3Cpath d='M20 39l7-11 6 7 11-16' fill='none' stroke='%23f43f5e' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='44' cy='19' r='3.5' fill='%2310b981'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #080d18;
+    --bg-elev: #0f172a;
+    --bg-card: #111b2e;
+    --bg-card-2: #152238;
+    --bg-code: #070b14;
+    --border: rgba(148, 163, 184, 0.16);
+    --border-strong: rgba(148, 163, 184, 0.28);
+    --ink: #f8fafc;
+    --ink-2: #cbd5e1;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-2: #6366f1;
+    --crit: #f43f5e;
+    --crit-bg: rgba(244, 63, 94, 0.14);
+    --high: #fb7185;
+    --high-bg: rgba(251, 113, 133, 0.13);
+    --med: #f59e0b;
+    --med-bg: rgba(245, 158, 11, 0.14);
+    --low: #38bdf8;
+    --low-bg: rgba(56, 189, 248, 0.14);
+    --ok: #10b981;
+    --ok-bg: rgba(16, 185, 129, 0.14);
+    --dd: #a855f7;
+    --cw: #f59e0b;
+    --gf: #fb923c;
+    --radius: 14px;
+    --radius-sm: 10px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --shadow: 0 12px 32px rgba(2, 6, 23, 0.48);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(900px 420px at 14% -4%, rgba(56, 189, 248, 0.13), transparent 62%),
+      radial-gradient(760px 380px at 88% 0%, rgba(168, 85, 247, 0.11), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code, pre { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+  p code, li code, .card-sub code, .ctrl-label code, .editor-foot code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: rgba(148, 163, 184, 0.14);
+    padding: 1px 5px;
+    border-radius: 5px;
+    color: #e2e8f0;
+  }
+  * { scrollbar-width: thin; scrollbar-color: rgba(148, 163, 184, 0.34) rgba(15, 23, 42, 0.4); }
+
+  button, input, select, textarea { font-family: inherit; }
+  button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, a:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .container {
+    width: 100%;
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: 0 20px;
+  }
+
+  /* Header */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    background: rgba(8, 13, 24, 0.84);
+    border-bottom: 1px solid var(--border);
+  }
+  .topbar-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 62px;
+    padding: 10px 0;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--ink);
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    font-size: 17px;
+  }
+  .brand:hover { text-decoration: none; }
+  .ver-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #7dd3fc;
+  }
+  .meta-pill {
+    font-size: 11.5px;
+    color: var(--muted);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .cli-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-code);
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 5px 8px 5px 11px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #e2e8f0;
+  }
+  .btn-mini {
+    background: rgba(56, 189, 248, 0.14);
+    border: 1px solid rgba(56, 189, 248, 0.35);
+    color: #bae6fd;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .btn-mini:hover { background: rgba(56, 189, 248, 0.25); }
+  .btn-mini.copied {
+    background: var(--ok-bg);
+    border-color: rgba(16, 185, 129, 0.5);
+    color: #6ee7b7;
+  }
+  .nav-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ink-2);
+    padding: 7px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: rgba(15, 23, 42, 0.65);
+    transition: border-color 0.15s ease, color 0.15s ease;
+  }
+  .nav-link:hover { border-color: var(--border-strong); color: var(--ink); text-decoration: none; }
+  .nav-link.pro-cta {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(99, 102, 241, 0.24));
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #e0f2fe;
+  }
+
+  /* Hero */
+  .hero {
+    padding: 26px 0 18px;
+  }
+  .hero-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    flex-wrap: wrap;
+  }
+  .hero-copy { max-width: 780px; min-width: 0; }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #7dd3fc;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+  .dot-live {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ok);
+    box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.22);
+  }
+  .hero h1 {
+    margin: 0 0 8px;
+    font-size: clamp(24px, 3.2vw, 36px);
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    font-weight: 850;
+  }
+  .hero h1 .hl {
+    background: linear-gradient(90deg, #fb7185, #f59e0b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .hero p {
+    margin: 0;
+    color: var(--ink-2);
+    font-size: 14.5px;
+    max-width: 70ch;
+  }
+  .hero code {
+    font-family: var(--font-mono);
+    font-size: 0.92em;
+    background: rgba(148, 163, 184, 0.14);
+    padding: 1px 6px;
+    border-radius: 5px;
+    color: #e2e8f0;
+  }
+  .trust-strip {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+  .trust-tag {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid var(--border);
+    padding: 4px 10px;
+    border-radius: 999px;
+  }
+
+  /* Main Tabs */
+  .tabs-wrap {
+    margin-top: 14px;
+    margin-bottom: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .tablist {
+    display: inline-flex;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    padding: 4px;
+    gap: 4px;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+  .tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13.5px;
+    font-weight: 700;
+    padding: 9px 16px;
+    border-radius: 9px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .tab-btn:hover { color: var(--ink); }
+  .tab-btn[aria-selected="true"] {
+    background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(14, 165, 233, 0.28);
+  }
+  .tab-badge {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    color: inherit;
+  }
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  /* Surfaces & Grids */
+  .grid-calc {
+    display: grid;
+    grid-template-columns: minmax(0, 440px) minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .grid-linter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.06fr);
+    gap: 18px;
+    align-items: start;
+  }
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    box-shadow: var(--shadow);
+    min-width: 0;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 750;
+    letter-spacing: -0.01em;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-sub {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  /* Presets */
+  .presets-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .preset-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card-2);
+    color: var(--ink-2);
+    font-size: 12px;
+    font-weight: 650;
+    padding: 7px 11px;
+    border-radius: 9px;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+    text-align: left;
+  }
+  .preset-btn:hover {
+    border-color: var(--accent);
+    color: var(--ink);
+    background: rgba(56, 189, 248, 0.12);
+  }
+  .preset-btn.active {
+    border-color: var(--accent);
+    background: rgba(56, 189, 248, 0.18);
+    color: #fff;
+  }
+  .preset-btn.danger-preset.active {
+    border-color: var(--crit);
+    background: rgba(244, 63, 94, 0.18);
+    color: #ffe4e6;
+  }
+  .preset-btn.safe-preset.active {
+    border-color: var(--ok);
+    background: rgba(16, 185, 129, 0.18);
+    color: #d1fae5;
+  }
+
+  /* Sliders & Controls */
+  .ctrl-group {
+    padding: 11px 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid var(--border);
+    margin-bottom: 10px;
+  }
+  .ctrl-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+  }
+  .ctrl-label {
+    font-size: 12.5px;
+    font-weight: 650;
+    color: var(--ink-2);
+  }
+  .ctrl-hint {
+    font-size: 11px;
+    color: var(--muted);
+    display: block;
+    margin-top: 1px;
+  }
+  .num-input {
+    width: 108px;
+    background: var(--bg-code);
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 5px 8px;
+    border-radius: 7px;
+    text-align: right;
+  }
+  input[type="range"] {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
+    cursor: pointer;
+    margin: 4px 0 0;
+  }
+
+  /* Histogram Toggle Box */
+  .hist-box {
+    padding: 12px;
+    border-radius: var(--radius-sm);
+    background: rgba(99, 102, 241, 0.08);
+    border: 1px solid rgba(99, 102, 241, 0.34);
+    margin-top: 12px;
+  }
+  .hist-box.active {
+    background: rgba(244, 63, 94, 0.09);
+    border-color: rgba(244, 63, 94, 0.42);
+  }
+  .switch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .switch-label {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    user-select: none;
+  }
+  .switch-label input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: #f43f5e;
+    cursor: pointer;
+  }
+  .plus2-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(244, 63, 94, 0.2);
+    border: 1px solid rgba(244, 63, 94, 0.5);
+    color: #fda4af;
+    white-space: nowrap;
+  }
+  .hist-controls {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .hist-controls.disabled { opacity: 0.48; pointer-events: none; }
+  .hist-callout {
+    margin-top: 10px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    background: rgba(7, 11, 20, 0.72);
+    border: 1px solid rgba(244, 63, 94, 0.3);
+    font-size: 11.5px;
+    color: #fecdd3;
+    font-family: var(--font-mono);
+    line-height: 1.45;
+  }
+
+  /* Output Dashboard (Tab 1 Right) */
+  .series-hero {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 16px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(15, 23, 42, 0.95), rgba(22, 33, 56, 0.92));
+    border: 1px solid var(--border-strong);
+    margin-bottom: 14px;
+  }
+  .series-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    font-weight: 750;
+  }
+  .series-big {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(26px, 3.6vw, 40px);
+    font-weight: 850;
+    line-height: 1.1;
+    margin: 4px 0 6px;
+    letter-spacing: -0.03em;
+  }
+  .series-big.danger { color: #fb7185; }
+  .series-big.warn { color: #fbbf24; }
+  .series-big.safe { color: #34d399; }
+  .formula-ribbon {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--ink-2);
+    word-break: break-word;
+  }
+  .formula-ribbon strong { color: #fda4af; }
+
+  .otel-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 750;
+    max-width: 100%;
+    line-height: 1.35;
+  }
+  .otel-badge.overflow {
+    background: rgba(244, 63, 94, 0.16);
+    border: 1px solid rgba(244, 63, 94, 0.55);
+    color: #fecdd3;
+  }
+  .otel-badge.safe {
+    background: var(--ok-bg);
+    border: 1px solid rgba(16, 185, 129, 0.45);
+    color: #a7f3d0;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .kpi {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 13px 14px;
+    min-width: 0;
+  }
+  .kpi-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .kpi-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 999px;
+    flex: 0 0 auto;
+  }
+  .kpi-val {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: clamp(20px, 2.2vw, 26px);
+    font-weight: 850;
+    margin: 5px 0 3px;
+    color: var(--ink);
+    word-break: break-word;
+  }
+  .kpi-sub {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .oom-tag {
+    display: inline-block;
+    margin-left: 6px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: rgba(244, 63, 94, 0.22);
+    color: #fda4af;
+    border: 1px solid rgba(244, 63, 94, 0.5);
+    vertical-align: middle;
+  }
+
+  .chart-card {
+    background: rgba(7, 11, 20, 0.62);
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    padding: 14px;
+    margin-bottom: 14px;
+  }
+  .chart-card svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .cmd-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    background: var(--bg-code);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: #7dd3fc;
+  }
+  .cmd-text {
+    overflow-x: auto;
+    white-space: nowrap;
+    min-width: 0;
+    flex: 1;
+    scrollbar-width: thin;
+  }
+
+  /* Tab 2: Code Linter & Guardrails */
+  .editor-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .select-sm {
+    background: var(--bg-code);
+    border: 1px solid var(--border-strong);
+    color: var(--ink);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 6px 10px;
+    border-radius: 8px;
+  }
+  .btn-primary {
+    border: 0;
+    background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 750;
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(14, 165, 233, 0.25);
+  }
+  .btn-primary:hover { filter: brightness(1.08); }
+  .code-editor {
+    width: 100%;
+    min-height: 360px;
+    resize: vertical;
+    background: var(--bg-code);
+    color: #e2e8f0;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 13px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 1.55;
+    tab-size: 2;
+  }
+  .editor-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 8px;
+    font-size: 11.5px;
+    color: var(--muted);
+    flex-wrap: wrap;
+  }
+
+  .lint-summary {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .mini-stat {
+    background: rgba(15, 23, 42, 0.78);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 9px 10px;
+    min-width: 0;
+  }
+  .mini-stat .k {
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .mini-stat .v {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 16px;
+    font-weight: 850;
+    margin-top: 2px;
+    color: var(--ink);
+  }
+
+  .findings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-height: 460px;
+    overflow-y: auto;
+    padding-right: 2px;
+    margin-bottom: 16px;
+  }
+  .finding-card {
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--high);
+    border-radius: 10px;
+    padding: 11px 12px;
+  }
+  .finding-card.sev-critical { border-left-color: var(--crit); }
+  .finding-card.sev-high { border-left-color: var(--high); }
+  .finding-card.sev-medium { border-left-color: var(--med); }
+  .finding-card.sev-low { border-left-color: var(--low); }
+  .finding-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 5px;
+  }
+  .finding-badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .sev-badge {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 800;
+    padding: 2px 7px;
+    border-radius: 5px;
+    text-transform: uppercase;
+  }
+  .sev-badge.critical { background: var(--crit-bg); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.45); }
+  .sev-badge.high { background: var(--high-bg); color: #fecdd3; border: 1px solid rgba(251, 113, 133, 0.42); }
+  .sev-badge.medium { background: var(--med-bg); color: #fde68a; border: 1px solid rgba(245, 158, 11, 0.42); }
+  .sev-badge.low { background: var(--low-bg); color: #bae6fd; border: 1px solid rgba(56, 189, 248, 0.42); }
+  .rule-chip {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    font-weight: 750;
+    color: #e2e8f0;
+  }
+  .sdk-chip {
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    color: var(--muted);
+    background: rgba(148, 163, 184, 0.12);
+    padding: 2px 6px;
+    border-radius: 5px;
+  }
+  .impact-pill {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+    font-weight: 700;
+    color: #fcd34d;
+  }
+  .finding-msg {
+    font-size: 12.5px;
+    color: var(--ink-2);
+    margin: 4px 0 6px;
+  }
+  .code-pre {
+    margin: 6px 0 0;
+    padding: 9px 10px;
+    border-radius: 8px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: #e2e8f0;
+    overflow-x: auto;
+    white-space: pre;
+    line-height: 1.45;
+  }
+  .fix-box {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgba(16, 185, 129, 0.08);
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    font-size: 12px;
+    color: #d1fae5;
+  }
+  .fix-box .code-pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .fix-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+    font-weight: 700;
+    font-size: 11.5px;
+    color: #6ee7b7;
+  }
+  .clean-pass {
+    padding: 18px;
+    border-radius: 11px;
+    background: rgba(16, 185, 129, 0.1);
+    border: 1px solid rgba(16, 185, 129, 0.4);
+    color: #d1fae5;
+    font-size: 13.5px;
+    margin-bottom: 16px;
+  }
+  .clean-pass strong { color: #6ee7b7; display: block; margin-bottom: 4px; font-size: 15px; }
+
+  /* Guardrails Sub-Tabs */
+  .guardrails-box {
+    background: rgba(7, 11, 20, 0.68);
+    border: 1px solid rgba(56, 189, 248, 0.28);
+    border-radius: 12px;
+    padding: 14px;
+  }
+  .gr-pills {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin: 6px 0 10px;
+  }
+  .gr-label-pill {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: rgba(244, 63, 94, 0.15);
+    border: 1px solid rgba(244, 63, 94, 0.35);
+    color: #fda4af;
+  }
+  .gr-tabs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .gr-tab {
+    border: 1px solid var(--border);
+    background: var(--bg-card);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 6px 10px;
+    border-radius: 7px;
+    cursor: pointer;
+  }
+  .gr-tab.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.55);
+    color: #e0f2fe;
+  }
+  .gr-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+  }
+
+  /* Pro Conversion & Footer */
+  .pro-section {
+    margin-top: 28px;
+    padding: 24px 0 34px;
+    border-top: 1px solid var(--border);
+  }
+  .pro-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .pro-head h2 {
+    margin: 0 0 4px;
+    font-size: clamp(19px, 2.3vw, 24px);
+    letter-spacing: -0.02em;
+  }
+  .pro-head p { margin: 0; font-size: 13.5px; color: var(--muted); max-width: 66ch; }
+  .tier-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .tier-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 14px;
+    min-width: 0;
+  }
+  .tier-card.featured {
+    border-color: rgba(56, 189, 248, 0.55);
+    background: linear-gradient(160deg, rgba(14, 165, 233, 0.11), rgba(17, 27, 46, 0.96) 52%);
+    box-shadow: 0 10px 30px rgba(14, 165, 233, 0.12);
+  }
+  .tier-badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.14);
+    color: var(--ink-2);
+    margin-bottom: 8px;
+  }
+  .tier-card.featured .tier-badge {
+    background: rgba(56, 189, 248, 0.22);
+    color: #7dd3fc;
+  }
+  .tier-name { margin: 0 0 4px; font-size: 16px; font-weight: 800; }
+  .tier-price {
+    font-family: var(--font-mono);
+    font-size: 24px;
+    font-weight: 850;
+    margin: 4px 0 10px;
+    color: var(--ink);
+  }
+  .tier-price span { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+  .tier-list {
+    margin: 0;
+    padding-left: 17px;
+    font-size: 12.5px;
+    color: var(--ink-2);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .tier-cta {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 750;
+    text-align: center;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-card-2);
+    color: var(--ink);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+  .tier-cta:hover { text-decoration: none; border-color: var(--accent); background: rgba(56, 189, 248, 0.14); }
+  .tier-cta.primary {
+    border: 0;
+    background: linear-gradient(135deg, #0ea5e9, #4f46e5);
+    color: #fff;
+  }
+  .tier-cta.primary:hover { filter: brightness(1.08); }
+
+  .invoice-bar {
+    margin-top: 14px;
+    padding: 12px 15px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--ink-2);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  footer.site-foot {
+    margin-top: 18px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  /* Responsive */
+  @media (max-width: 1020px) {
+    .grid-calc, .grid-linter, .tier-grid { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .container { padding: 0 14px; }
+    .topbar { position: static; }
+    .topbar-inner { padding: 10px 0; gap: 8px; flex-wrap: nowrap; }
+    .meta-pill, .cli-chip { display: none; }
+    .brand { font-size: 15.5px; gap: 7px; }
+    .nav-link { padding: 6px 10px; font-size: 12px; }
+    .hero { padding: 14px 0 10px; }
+    .tablist { width: 100%; }
+    .tab-btn { flex: 1 1 auto; justify-content: center; padding: 9px 10px; font-size: 12.5px; }
+    .kpi-grid { grid-template-columns: minmax(0, 1fr); }
+    .lint-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .card { padding: 14px; }
+    .num-input { width: 92px; }
+    .code-editor { min-height: 260px; font-size: 11.5px; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="#top" aria-label="MetricGuard Home">
+      <svg width="28" height="28" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="mgGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" />
+            <stop offset="100%" stop-color="#6366f1" />
+          </linearGradient>
+        </defs>
+        <rect width="64" height="64" rx="14" fill="#0f172a" stroke="rgba(148,163,184,0.28)" stroke-width="2" />
+        <path d="M32 8L52 16.5V31c0 13-8.5 22.5-20 25.8C20.5 53.5 12 44 12 31V16.5L32 8z" fill="none" stroke="url(#mgGrad)" stroke-width="4" stroke-linejoin="round" />
+        <path d="M21 39l6.5-10.5 5.5 6.5 10.5-15" fill="none" stroke="#f43f5e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="43.5" cy="20" r="3.5" fill="#10b981" />
+      </svg>
+      <span>MetricGuard</span>
+      <span class="ver-pill">v1.1.0</span>
+      <span class="meta-pill">MIT &middot; 0 Deps &middot; 100% Client-Side</span>
+    </a>
+
+    <div class="topbar-actions">
+      <div class="cli-chip">
+        <span>npx metricguard scan .</span>
+        <button type="button" class="btn-mini" data-copy-text="npx metricguard scan .">Copy</button>
+      </div>
+      <a class="nav-link" href="https://github.com/Maffiay/metricguard" target="_blank" rel="noopener noreferrer">GitHub CLI</a>
+      <a class="nav-link pro-cta" href="#pro-suite">Offline Pro</a>
+    </div>
+  </div>
+</header>
+
+<main id="top" class="container">
+  <section class="hero">
+    <div class="hero-row">
+      <div class="hero-copy">
+        <div class="eyebrow"><span class="dot-live" aria-hidden="true"></span> Interactive Observability FinOps Playground</div>
+        <h1>Stop a 1-Line <code>user_id</code> Label From Triggering a <span class="hl">$45,000/mo</span> Bill.</h1>
+        <p>
+          Simulate exact Prometheus <code>combos &times; (buckets + 2)</code>, Datadog, AWS CloudWatch, and Grafana Cloud blast radius — or paste JS/TS, Python, or Go code to run MetricGuard's 16 deterministic rules and generate copy-paste <code>--guardrails</code> YAML locally in your browser.
+        </p>
+        <div class="trust-strip">
+          <span class="trust-tag">Zero Server Uploads</span>
+          <span class="trust-tag">Exact Classic Histogram +2 Math</span>
+          <span class="trust-tag">OTel 2,000-Series Overflow Check</span>
+          <span class="trust-tag">16 Rules &middot; 5 SDKs</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="tabs-wrap">
+      <div class="tablist" role="tablist" aria-label="MetricGuard Playground Modes">
+        <button type="button" class="tab-btn" id="tab-calc" role="tab" aria-selected="true" aria-controls="panel-calc" data-tab="calc">
+          <span>1. Cardinality Bill Explosion Calculator</span>
+          <span class="tab-badge">buckets + 2</span>
+        </button>
+        <button type="button" class="tab-btn" id="tab-linter" role="tab" aria-selected="false" aria-controls="panel-linter" data-tab="linter">
+          <span>2. Static Linter &amp; --guardrails Generator</span>
+          <span class="tab-badge">16 Rules</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 1: BILL EXPLOSION CALCULATOR ==================== -->
+  <section id="panel-calc" class="panel active" role="tabpanel" aria-labelledby="tab-calc">
+    <div class="presets-row" aria-label="Incident Presets">
+      <button type="button" class="preset-btn danger-preset active" id="preset-ecommerce" data-preset="ecommerce">
+        E-Commerce user_id Incident ($45k/mo)
+      </button>
+      <button type="button" class="preset-btn danger-preset" id="preset-histogram" data-preset="histogram">
+        Raw req.url + 30-Bucket Histogram
+      </button>
+      <button type="button" class="preset-btn safe-preset" id="preset-safe" data-preset="safe">
+        Bounded Safe Baseline
+      </button>
+    </div>
+
+    <div class="grid-calc">
+      <!-- Left: Controls -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Label Cardinality Dimensions</h2>
+          <span class="card-sub">v1.1.0 Exact Math</span>
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <label for="in-users" class="ctrl-label">
+              Unbounded Label Values (<code>users</code> / IDs)
+              <span class="ctrl-hint">e.g. user_id, request_id, raw req.url, or bounded plan_tier</span>
+            </label>
+            <input id="in-users" class="num-input" type="number" min="1" max="1000000" step="1" value="10000" aria-label="Unbounded label values count" />
+          </div>
+          <input id="rng-users" type="range" min="0" max="1000" step="1" value="800" aria-label="Unbounded label values slider" />
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <label for="in-routes" class="ctrl-label">
+              Routes / Endpoints (<code>routes</code>)
+              <span class="ctrl-hint">Distinct HTTP routes or RPC methods</span>
+            </label>
+            <input id="in-routes" class="num-input" type="number" min="1" max="500" step="1" value="10" aria-label="Routes count" />
+          </div>
+          <input id="rng-routes" type="range" min="1" max="100" step="1" value="10" aria-label="Routes slider" />
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <label for="in-statuses" class="ctrl-label">
+              Status Codes / Outcomes (<code>statuses</code>)
+              <span class="ctrl-hint">e.g. 2xx, 4xx, 5xx or discrete HTTP codes</span>
+            </label>
+            <input id="in-statuses" class="num-input" type="number" min="1" max="50" step="1" value="3" aria-label="Status codes count" />
+          </div>
+          <input id="rng-statuses" type="range" min="1" max="20" step="1" value="3" aria-label="Status codes slider" />
+        </div>
+
+        <div class="ctrl-group">
+          <div class="ctrl-top">
+            <label for="in-hosts" class="ctrl-label">
+              Hosts / Pods / Instances (<code>hosts</code>)
+              <span class="ctrl-hint">Replicas or autoscaling pods emitting the metric</span>
+            </label>
+            <input id="in-hosts" class="num-input" type="number" min="1" max="500" step="1" value="3" aria-label="Hosts count" />
+          </div>
+          <input id="rng-hosts" type="range" min="1" max="100" step="1" value="3" aria-label="Hosts slider" />
+        </div>
+
+        <div id="hist-box" class="hist-box">
+          <div class="switch-row">
+            <label class="switch-label" for="chk-hist">
+              <input id="chk-hist" type="checkbox" />
+              <span>Classic Prometheus Histogram</span>
+            </label>
+            <span class="plus2-pill">+2 [_sum, _count]</span>
+          </div>
+
+          <div id="hist-controls" class="hist-controls disabled">
+            <div class="ctrl-top">
+              <label for="in-buckets" class="ctrl-label">
+                Explicit Buckets (<code>_bucket</code>)
+                <span class="ctrl-hint">Default prom-client / Go DefBuckets = 11; &gt;20 triggers MG009</span>
+              </label>
+              <input id="in-buckets" class="num-input" type="number" min="1" max="100" step="1" value="11" aria-label="Histogram buckets count" />
+            </div>
+            <input id="rng-buckets" type="range" min="1" max="60" step="1" value="11" aria-label="Histogram buckets slider" />
+            <div id="hist-callout" class="hist-callout"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right: Live Blast Radius Output -->
+      <div class="card">
+        <div class="series-hero">
+          <div style="min-width:0;flex:1 1 280px">
+            <div class="series-label">Total Active Time Series</div>
+            <div id="out-series" class="series-big danger">900,000</div>
+            <div id="out-formula" class="formula-ribbon"></div>
+          </div>
+          <div id="out-otel" class="otel-badge overflow"></div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi">
+            <div class="kpi-head">
+              <span>Datadog Custom Metrics</span>
+              <span class="kpi-dot" style="background:var(--dd)"></span>
+            </div>
+            <div id="out-dd" class="kpi-val">$45,000.00/mo</div>
+            <div id="out-dd-sub" class="kpi-sub">$540,000.00/yr &middot; $0.05/series/mo</div>
+          </div>
+
+          <div class="kpi">
+            <div class="kpi-head">
+              <span>AWS CloudWatch Metrics</span>
+              <span class="kpi-dot" style="background:var(--cw)"></span>
+            </div>
+            <div id="out-cw" class="kpi-val">$59,500.00/mo</div>
+            <div id="out-cw-sub" class="kpi-sub">Tiered: $0.30 &rarr; $0.10 &rarr; $0.05 &rarr; $0.02</div>
+          </div>
+
+          <div class="kpi">
+            <div class="kpi-head">
+              <span>Grafana Cloud Active Series</span>
+              <span class="kpi-dot" style="background:var(--gf)"></span>
+            </div>
+            <div id="out-gf" class="kpi-val">$5,850.00/mo</div>
+            <div id="out-gf-sub" class="kpi-sub">$70,200.00/yr &middot; $6.50 / 1,000 series</div>
+          </div>
+
+          <div class="kpi">
+            <div class="kpi-head">
+              <span>Prometheus TSDB Head RAM</span>
+              <span class="kpi-dot" style="background:var(--accent)"></span>
+            </div>
+            <div id="out-ram" class="kpi-val">~2.57 GB</div>
+            <div id="out-ram-sub" class="kpi-sub">2,636.7 MB &middot; ~3 KB / active series</div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="card-head" style="margin-bottom:8px">
+            <h3 class="card-title" style="font-size:13.5px">Monthly Vendor Cost Blast-Radius Comparison (USD)</h3>
+            <span class="card-sub">2026 public list rates</span>
+          </div>
+          <svg id="vendor-chart" viewBox="0 0 680 184" role="img" aria-label="Monthly Vendor Cost Comparison Chart"></svg>
+        </div>
+
+        <div>
+          <div class="card-sub" style="margin-bottom:6px">Reproduce in CI / Terminal with <code>metricguard@1.1.0</code>:</div>
+          <div class="cmd-box">
+            <span id="out-cli-cmd" class="cmd-text">npx metricguard estimate --users 10000 --routes 10 --statuses 3 --hosts 3</span>
+            <button type="button" id="btn-copy-cli" class="btn-mini">Copy CLI</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== TAB 2: STATIC LINTER & GUARDRAILS ==================== -->
+  <section id="panel-linter" class="panel" role="tabpanel" aria-labelledby="tab-linter">
+    <div class="presets-row" aria-label="Vulnerable Code Snippets">
+      <button type="button" class="preset-btn danger-preset active" data-snippet="prom-otel">JS/TS &middot; Prom + OTel + 30-Bucket Hist</button>
+      <button type="button" class="preset-btn danger-preset" data-snippet="datadog-sentry">TS &middot; Datadog + Sentry + PII</button>
+      <button type="button" class="preset-btn danger-preset" data-snippet="python-cw">Python &middot; AWS CloudWatch EMF</button>
+      <button type="button" class="preset-btn danger-preset" data-snippet="go-prom">Go &middot; Prometheus client_golang</button>
+      <button type="button" class="preset-btn safe-preset" data-snippet="clean">Clean Baseline (0 Hazards)</button>
+    </div>
+
+    <div class="grid-linter">
+      <!-- Left: Code Input -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Paste Your Metric Instrumentation Code</h2>
+          <span class="card-sub">100% Local Browser Engine</span>
+        </div>
+
+        <div class="editor-toolbar">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+            <select id="lint-lang" class="select-sm" aria-label="Source language">
+              <option value="javascript">JavaScript / TypeScript</option>
+              <option value="python">Python</option>
+              <option value="go">Go</option>
+            </select>
+            <select id="lint-scale" class="select-sm" aria-label="FinOps scale profile">
+              <option value="startup">Startup (5k MAU, 20 routes)</option>
+              <option value="growth">Growth (50k MAU, 40 routes)</option>
+              <option value="enterprise">Enterprise (250k MAU, 80 routes)</option>
+            </select>
+          </div>
+          <button type="button" id="btn-run-lint" class="btn-primary">Scan &amp; Generate Guardrails</button>
+        </div>
+
+        <textarea id="code-input" class="code-editor" spellcheck="false" aria-label="Source code to lint for high-cardinality metric hazards"></textarea>
+
+        <div class="editor-foot">
+          <span>Supports Prometheus, OpenTelemetry, Datadog, AWS CloudWatch EMF, Sentry + <code>// metricguard-ignore</code></span>
+          <span id="lint-sdks">SDKs: —</span>
+        </div>
+      </div>
+
+      <!-- Right: Findings + Guardrails -->
+      <div class="card">
+        <div class="card-head">
+          <h2 class="card-title">Static Audit Findings &amp; Bounded Fixes</h2>
+          <span id="lint-sev-summary" class="card-sub">Ready</span>
+        </div>
+
+        <div class="lint-summary">
+          <div class="mini-stat">
+            <div class="k">Hazards</div>
+            <div id="ls-count" class="v">0</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">Est. Series</div>
+            <div id="ls-series" class="v">0</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">Datadog / mo</div>
+            <div id="ls-dd" class="v">$0</div>
+          </div>
+          <div class="mini-stat">
+            <div class="k">CloudWatch / mo</div>
+            <div id="ls-cw" class="v">$0</div>
+          </div>
+        </div>
+
+        <div id="findings-container" class="findings-list"></div>
+
+        <div class="guardrails-box">
+          <div class="card-head" style="margin-bottom:6px">
+            <h3 class="card-title" style="font-size:14px;display:block">Runtime Guardrails (<code>--guardrails</code>)</h3>
+            <span id="gr-source-note" class="card-sub">Tailored to offending labels</span>
+          </div>
+          <div id="gr-offending-pills" class="gr-pills"></div>
+          <div class="gr-tabs" role="tablist" aria-label="Runtime Guardrail Outputs">
+            <button type="button" class="gr-tab active" data-gr="prom">1. Prometheus labeldrop</button>
+            <button type="button" class="gr-tab" data-gr="otel">2. OTel SDK View</button>
+            <button type="button" class="gr-tab" data-gr="alert">3. Scrape Alert Rule</button>
+          </div>
+          <pre id="gr-code" class="code-pre" style="max-height:240px"></pre>
+          <div class="gr-actions">
+            <button type="button" id="btn-copy-gr" class="btn-mini">Copy Active Guardrail</button>
+            <button type="button" id="btn-copy-gr-all" class="btn-mini">Copy All 3 Guardrails</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== CONVERSION FOOTER ==================== -->
+  <section id="pro-suite" class="pro-section" aria-label="MetricGuard CLI and Offline Pro Licensing">
+    <div class="pro-head">
+      <div>
+        <h2>Ship MetricGuard in CI Before the Surprise Invoice Arrives</h2>
+        <p>
+          The core CLI, all 16 rules, <code>buckets + 2</code> estimator, <code>--guardrails</code>, and <code>--diff</code> Git PR gating are MIT open-source forever. Upgrade once for offline ES256 team automation — zero subscriptions, zero phone-home telemetry.
+        </p>
+      </div>
+      <a class="nav-link" href="https://github.com/Maffiay/metricguard" target="_blank" rel="noopener noreferrer">View v1.1.0 on GitHub &rarr;</a>
+    </div>
+
+    <div class="tier-grid">
+      <div class="tier-card">
+        <div>
+          <span class="tier-badge">MIT Open Source</span>
+          <h3 class="tier-name">MetricGuard Core CLI v1.1.0</h3>
+          <div class="tier-price">$0 <span>forever &middot; 0 dependencies</span></div>
+          <ul class="tier-list">
+            <li>All 16 cardinality &amp; FinOps rules across 5 SDKs / 6 languages</li>
+            <li>Exact classic Histogram <code>combos &times; (buckets + 2)</code> math</li>
+            <li>Tailored bounded-substitute hints + <code>--guardrails</code> YAML export</li>
+            <li>Day-1 <code>--diff origin/main</code> Git PR gating (no legacy noise)</li>
+          </ul>
+        </div>
+        <a class="tier-cta" href="https://github.com/Maffiay/metricguard" target="_blank" rel="noopener noreferrer">Run via npx / GitHub (MIT)</a>
+      </div>
+
+      <div class="tier-card">
+        <div>
+          <span class="tier-badge">Offline ES256 &middot; One-Time</span>
+          <h3 class="tier-name">MetricGuard Single Tool Pro</h3>
+          <div class="tier-price">&yen;108 <span>(~$15 USD one-time)</span></div>
+          <ul class="tier-list">
+            <li><strong>SARIF 2.1.0 Export</strong> for GitHub Code Scanning &amp; GitLab SAST</li>
+            <li><strong>Executive PDF-Ready FinOps HTML Report</strong> with SVG charts</li>
+            <li><strong>Org Policy Engine</strong> (<code>.metricguard.json</code> allow/block labels)</li>
+            <li><strong>Debt Baseline</strong> (<code>--baseline</code>) + <code>--budget-max-usd</code> CI gate</li>
+          </ul>
+        </div>
+        <a class="tier-cta" href="https://mbd.pub/o/bread/YZaZmZ1ubQ==" target="_blank" rel="noopener noreferrer">Get Single Tool Lifetime Pro (&yen;108)</a>
+      </div>
+
+      <div class="tier-card featured">
+        <div>
+          <span class="tier-badge">Best Value &middot; Save 63%</span>
+          <h3 class="tier-name">All-5 DevOps Pro Suite</h3>
+          <div class="tier-price">&yen;198 <span>(~$27 USD one-time)</span></div>
+          <ul class="tier-list">
+            <li>Unlocks <strong>MetricGuard v1.1 Pro</strong> + 4 sibling DevOps FinOps tools</li>
+            <li><strong>BackupGrid</strong> + <strong>PayPageGuard</strong> + <strong>RunnerBillGuard</strong> + <strong>ChronoLedger</strong></li>
+            <li>Lifetime offline ES256 keys &mdash; works in air-gapped VPCs &amp; CI</li>
+            <li>Zero recurring seats, zero cloud lock-in, instant delivery</li>
+          </ul>
+        </div>
+        <a class="tier-cta primary" href="https://mbd.pub/o/bread/YZaZmZ1vZA==" target="_blank" rel="noopener noreferrer">Get All-5 DevOps Pro Suite (&yen;198)</a>
+      </div>
+    </div>
+
+    <div class="invoice-bar">
+      <span><strong>Global USD / PayPal / Company Invoice?</strong> Email <a href="mailto:yao542223031@gmail.com">yao542223031@gmail.com</a> with your team name &amp; selected license for direct offline ES256 key fulfillment.</span>
+      <span style="font-family:var(--font-mono);font-size:11.5px;color:var(--muted)">WeChat Pay &middot; Alipay &middot; PayPal &middot; Invoice</span>
+    </div>
+
+    <footer class="site-foot">
+      <span>MetricGuard v1.1.0 &middot; MIT License &middot; 100% Zero-CDN Static Playground &middot; Zero Telemetry</span>
+      <span><a href="https://github.com/Maffiay/metricguard" target="_blank" rel="noopener noreferrer">github.com/Maffiay/metricguard</a></span>
+    </footer>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  /* =========================================================================
+   * 1. EXACT METRICGUARD v1.1.0 FINOPS COST MODEL (ported 1:1 from cost-model.mjs)
+   * ========================================================================= */
+  const VENDOR_RATES = {
+    datadogPerSeriesUsd: 0.05,
+    grafanaPerSeriesUsd: 0.0065,
+    prometheusRamKbPerSeries: 3.0,
+    otelDefaultCardinalityCap: 2000,
+  };
+  const DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS = 11;
+
+  const SCALE_PROFILES = {
+    startup: { name: 'startup', label: 'Startup (5k MAU)', activeUsers: 5000, dailyRequests: 100000, uniqueUrls: 8000, routes: 20, hosts: 5, errorVariants: 500 },
+    growth: { name: 'growth', label: 'Growth (50k MAU)', activeUsers: 50000, dailyRequests: 1500000, uniqueUrls: 50000, routes: 40, hosts: 20, errorVariants: 2500 },
+    enterprise: { name: 'enterprise', label: 'Enterprise (250k MAU)', activeUsers: 250000, dailyRequests: 10000000, uniqueUrls: 250000, routes: 80, hosts: 50, errorVariants: 10000 },
+  };
+
+  function roundUsd(n) {
+    return Math.round(n * 100) / 100;
+  }
+
+  function calcClassicHistogramSeries(labelCombos, bucketCount) {
+    const combos = Math.max(0, Math.floor(Number(labelCombos) || 0));
+    const buckets = Math.max(0, Math.floor(Number(bucketCount) || 0));
+    const perComboSeries = buckets + 2;
+    const totalSeries = combos * perComboSeries;
+    const naiveSeries = combos * buckets;
+    const overheadSeries = totalSeries - naiveSeries;
+    return {
+      labelCombos: combos,
+      buckets,
+      extraSeriesPerCombo: 2,
+      perComboSeries,
+      naiveSeries,
+      overheadSeries,
+      totalSeries,
+      formula: combos.toLocaleString('en-US') + ' combos x (' + buckets + ' buckets + 2 [_sum, _count]) = ' + totalSeries.toLocaleString('en-US') + ' series',
+    };
+  }
+
+  function calcCloudWatchMonthlyUsd(seriesCount) {
+    let remaining = Math.max(0, Math.floor(seriesCount));
+    let cost = 0;
+    const tiers = [
+      { limit: 10000, rate: 0.30 },
+      { limit: 240000, rate: 0.10 },
+      { limit: 750000, rate: 0.05 },
+      { limit: Infinity, rate: 0.02 },
+    ];
+    for (const t of tiers) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, t.limit);
+      cost += take * t.rate;
+      remaining -= take;
+    }
+    return roundUsd(cost);
+  }
+
+  function fmtUsd(n) {
+    return '$' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function fmtUsdCompact(n) {
+    const val = Number(n || 0);
+    if (val >= 1e6) return '$' + (val / 1e6).toFixed(2) + 'M';
+    if (val >= 1e4) return '$' + Math.round(val).toLocaleString('en-US');
+    return fmtUsd(val);
+  }
+
+  function fmtInt(n) {
+    return Math.round(Number(n || 0)).toLocaleString('en-US');
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /* =========================================================================
+   * 2. CLIPBOARD UTILITY (works on HTTPS, localhost, and file://)
+   * ========================================================================= */
+  function copyText(text, btnEl, defaultLabel) {
+    const done = () => {
+      if (!btnEl) return;
+      const prev = defaultLabel || btnEl.textContent;
+      btnEl.textContent = 'Copied!';
+      btnEl.classList.add('copied');
+      window.setTimeout(() => {
+        btnEl.textContent = prev;
+        btnEl.classList.remove('copied');
+      }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    } else {
+      fallbackCopy(text, done);
+    }
+  }
+
+  function fallbackCopy(text, cb) {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    if (cb) cb();
+  }
+
+  document.querySelectorAll('[data-copy-text]').forEach((btn) => {
+    const orig = btn.textContent;
+    btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-text'), btn, orig));
+  });
+
+  /* =========================================================================
+   * 3. TAB SWITCHING
+   * ========================================================================= */
+  const tabBtns = document.querySelectorAll('.tab-btn');
+  const panels = {
+    calc: document.getElementById('panel-calc'),
+    linter: document.getElementById('panel-linter'),
+  };
+
+  function activateTab(tabName) {
+    const target = tabName === 'linter' ? 'linter' : 'calc';
+    tabBtns.forEach((b) => {
+      const active = b.getAttribute('data-tab') === target;
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    panels.calc.classList.toggle('active', target === 'calc');
+    panels.linter.classList.toggle('active', target === 'linter');
+  }
+
+  tabBtns.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const name = btn.getAttribute('data-tab');
+      activateTab(name);
+    });
+  });
+
+  if (window.location.hash === '#linter') activateTab('linter');
+
+  /* =========================================================================
+   * 4. TAB 1 — LIVE BILL EXPLOSION CALCULATOR
+   * ========================================================================= */
+  const elInUsers = document.getElementById('in-users');
+  const elRngUsers = document.getElementById('rng-users');
+  const elInRoutes = document.getElementById('in-routes');
+  const elRngRoutes = document.getElementById('rng-routes');
+  const elInStatuses = document.getElementById('in-statuses');
+  const elRngStatuses = document.getElementById('rng-statuses');
+  const elInHosts = document.getElementById('in-hosts');
+  const elRngHosts = document.getElementById('rng-hosts');
+  const elChkHist = document.getElementById('chk-hist');
+  const elHistBox = document.getElementById('hist-box');
+  const elHistControls = document.getElementById('hist-controls');
+  const elHistCallout = document.getElementById('hist-callout');
+  const elInBuckets = document.getElementById('in-buckets');
+  const elRngBuckets = document.getElementById('rng-buckets');
+
+  const elOutSeries = document.getElementById('out-series');
+  const elOutFormula = document.getElementById('out-formula');
+  const elOutOtel = document.getElementById('out-otel');
+  const elOutDd = document.getElementById('out-dd');
+  const elOutDdSub = document.getElementById('out-dd-sub');
+  const elOutCw = document.getElementById('out-cw');
+  const elOutCwSub = document.getElementById('out-cw-sub');
+  const elOutGf = document.getElementById('out-gf');
+  const elOutGfSub = document.getElementById('out-gf-sub');
+  const elOutRam = document.getElementById('out-ram');
+  const elOutRamSub = document.getElementById('out-ram-sub');
+  const elVendorChart = document.getElementById('vendor-chart');
+  const elOutCliCmd = document.getElementById('out-cli-cmd');
+  const elBtnCopyCli = document.getElementById('btn-copy-cli');
+
+  const CALC_PRESETS = {
+    ecommerce: { users: 10000, routes: 10, statuses: 3, hosts: 3, hist: false, buckets: 11 },
+    histogram: { users: 2000, routes: 5, statuses: 3, hosts: 2, hist: true, buckets: 30 },
+    safe: { users: 3, routes: 10, statuses: 3, hosts: 3, hist: false, buckets: 8 },
+  };
+
+  function usersToSlider(val) {
+    const clamped = Math.max(1, Math.min(100000, val));
+    return Math.round(Math.log10(clamped) * 200);
+  }
+  function sliderToUsers(pos) {
+    const p = Math.max(0, Math.min(1000, Number(pos) || 0));
+    const raw = Math.pow(10, p / 200);
+    if (raw < 20) return Math.round(raw);
+    if (raw < 200) return Math.round(raw / 5) * 5;
+    if (raw < 2000) return Math.round(raw / 50) * 50;
+    if (raw < 20000) return Math.round(raw / 500) * 500;
+    return Math.round(raw / 1000) * 1000;
+  }
+
+  function renderVendorChart(dd, cw, gf, histOverheadDd) {
+    const rows = [
+      { label: 'Datadog Custom Metrics', sub: '$0.05 / series / mo', val: dd, color: '#a855f7' },
+      { label: 'AWS CloudWatch Metrics', sub: '$0.30-$0.02 tiered', val: cw, color: '#f59e0b' },
+      { label: 'Grafana Cloud Series', sub: '$6.50 / 1,000 series', val: gf, color: '#fb923c' },
+    ];
+    const maxVal = Math.max(10, dd, cw, gf);
+    const barX = 196;
+    const barMaxW = 326;
+    const rightX = 674;
+    const rowH = 52;
+
+    let parts = '';
+    rows.forEach((r, idx) => {
+      const y = 14 + idx * rowH;
+      const w = r.val <= 0 ? 4 : Math.max(6, Math.round((r.val / maxVal) * barMaxW));
+      const valText = fmtUsdCompact(r.val) + '/mo';
+      parts +=
+        '<g transform="translate(0,' + y + ')">' +
+          '<text x="0" y="15" font-size="13" font-weight="700" fill="#f8fafc" font-family="ui-sans-serif,system-ui,sans-serif">' + escapeHtml(r.label) + '</text>' +
+          '<text x="0" y="31" font-size="11" fill="#94a3b8" font-family="ui-monospace,monospace">' + escapeHtml(r.sub) + '</text>' +
+          '<rect x="' + barX + '" y="6" width="' + barMaxW + '" height="22" rx="6" fill="#0f172a" stroke="rgba(148,163,184,0.18)" stroke-width="1"></rect>' +
+          '<rect x="' + barX + '" y="6" width="' + w + '" height="22" rx="6" fill="' + r.color + '"></rect>' +
+          '<text x="' + rightX + '" y="22" text-anchor="end" font-size="13.5" font-weight="800" fill="#f8fafc" font-family="ui-monospace,monospace">' + escapeHtml(valText) + '</text>' +
+        '</g>';
+    });
+
+    if (histOverheadDd > 0) {
+      parts +=
+        '<text x="0" y="176" font-size="11.5" font-weight="600" fill="#fda4af" font-family="ui-monospace,monospace">' +
+          escapeHtml('Note: Classic Histogram +2 (_sum + _count) companion series alone add ' + fmtUsd(histOverheadDd) + '/mo on Datadog.') +
+        '</text>';
+    } else {
+      parts +=
+        '<text x="0" y="176" font-size="11.5" fill="#94a3b8" font-family="ui-monospace,monospace">' +
+          'Tip: Toggle Classic Prometheus Histogram to inspect mandatory +2 (_sum + _count) overhead.' +
+        '</text>';
+    }
+
+    elVendorChart.innerHTML = parts;
+  }
+
+  function updateCalculator() {
+    const users = Math.max(1, Math.min(1000000, Math.floor(Number(elInUsers.value) || 1)));
+    const routes = Math.max(1, Math.min(500, Math.floor(Number(elInRoutes.value) || 1)));
+    const statuses = Math.max(1, Math.min(50, Math.floor(Number(elInStatuses.value) || 1)));
+    const hosts = Math.max(1, Math.min(500, Math.floor(Number(elInHosts.value) || 1)));
+    const isHist = Boolean(elChkHist.checked);
+    const buckets = Math.max(1, Math.min(100, Math.floor(Number(elInBuckets.value) || 11)));
+
+    const combos = users * routes * statuses * hosts;
+    const histMath = isHist ? calcClassicHistogramSeries(combos, buckets) : null;
+    const activeSeries = histMath ? histMath.totalSeries : combos;
+
+    const dd = roundUsd(activeSeries * VENDOR_RATES.datadogPerSeriesUsd);
+    const cw = calcCloudWatchMonthlyUsd(activeSeries);
+    const gf = roundUsd(activeSeries * VENDOR_RATES.grafanaPerSeriesUsd);
+    const ramMb = Math.round(((activeSeries * VENDOR_RATES.prometheusRamKbPerSeries) / 1024) * 10) / 10;
+    const otelOverflow = activeSeries > VENDOR_RATES.otelDefaultCardinalityCap;
+
+    // Histogram UI state
+    elHistBox.classList.toggle('active', isHist);
+    elHistControls.classList.toggle('disabled', !isHist);
+    const histOverheadDd = histMath ? roundUsd(histMath.overheadSeries * VENDOR_RATES.datadogPerSeriesUsd) : 0;
+    if (isHist && histMath) {
+      elHistCallout.textContent =
+        fmtInt(combos) + ' combos x (' + buckets + ' buckets + 2 [_sum, _count]) = ' +
+        fmtInt(activeSeries) + ' series (+' + fmtInt(histMath.overheadSeries) +
+        ' hidden _sum/_count series vs naive ' + fmtInt(histMath.naiveSeries) + ' = +' + fmtUsd(histOverheadDd) + '/mo Datadog)';
+    } else {
+      elHistCallout.textContent = 'Disabled — Counter / Gauge emits 1 series per unique label combination.';
+    }
+
+    // Series Hero
+    elOutSeries.textContent = fmtInt(activeSeries);
+    elOutSeries.className = 'series-big ' + (activeSeries > 50000 ? 'danger' : activeSeries > 2000 ? 'warn' : 'safe');
+
+    if (isHist) {
+      elOutFormula.innerHTML =
+        escapeHtml(fmtInt(users) + ' users x ' + routes + ' routes x ' + statuses + ' statuses x ' + hosts + ' hosts = ' + fmtInt(combos) + ' combos x ') +
+        '<strong>(' + escapeHtml(String(buckets)) + ' buckets + 2 [_sum, _count])</strong>';
+    } else {
+      elOutFormula.textContent =
+        fmtInt(users) + ' users x ' + routes + ' routes x ' + statuses + ' statuses x ' + hosts + ' hosts = ' + fmtInt(combos) + ' active series';
+    }
+
+    // OTel 2,000 cap warning badge
+    if (otelOverflow) {
+      const ratio = (activeSeries / VENDOR_RATES.otelDefaultCardinalityCap);
+      const ratioTxt = ratio >= 10 ? Math.round(ratio).toLocaleString('en-US') + 'x' : ratio.toFixed(1) + 'x';
+      elOutOtel.className = 'otel-badge overflow';
+      elOutOtel.innerHTML = '<span>OTel OVERFLOW (' + escapeHtml(ratioTxt) + ' over 2,000 cap)<br><code style="font-size:11px;color:#fff">otel.metric.overflow=true</code> &mdash; alerts silently blinded</span>';
+    } else {
+      elOutOtel.className = 'otel-badge safe';
+      elOutOtel.innerHTML = '<span>OTel SAFE &mdash; ' + escapeHtml(fmtInt(activeSeries)) + ' / 2,000 cap<br>Within default SDK cardinalityLimit</span>';
+    }
+
+    // KPI Cards
+    elOutDd.textContent = fmtUsd(dd) + '/mo';
+    elOutDdSub.textContent = fmtUsd(roundUsd(dd * 12)) + '/yr · $0.05/series/mo';
+
+    elOutCw.textContent = fmtUsd(cw) + '/mo';
+    const cwTierNote = activeSeries <= 10000
+      ? 'First 10k @ $0.30/series/mo'
+      : activeSeries <= 250000
+        ? '10k @ $0.30 + ' + fmtInt(activeSeries - 10000) + ' @ $0.10'
+        : activeSeries <= 1000000
+          ? '10k@$0.30 + 240k@$0.10 + ' + fmtInt(activeSeries - 250000) + '@$0.05'
+          : 'Tiered $0.30/$0.10/$0.05 + ' + fmtInt(activeSeries - 1000000) + '@$0.02';
+    elOutCwSub.textContent = cwTierNote;
+
+    elOutGf.textContent = fmtUsd(gf) + '/mo';
+    elOutGfSub.textContent = fmtUsd(roundUsd(gf * 12)) + '/yr · $6.50 / 1,000 series';
+
+    if (ramMb >= 1024) {
+      elOutRam.innerHTML = '~' + escapeHtml((ramMb / 1024).toFixed(2)) + ' GB <span class="oom-tag">OOM RISK</span>';
+    } else {
+      elOutRam.textContent = '~' + ramMb.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' MB';
+    }
+    elOutRamSub.textContent = ramMb.toLocaleString('en-US', { maximumFractionDigits: 1 }) + ' MB head block · ~3 KB / series';
+
+    // SVG Bar Chart
+    renderVendorChart(dd, cw, gf, histOverheadDd);
+
+    // Equivalent CLI Command
+    const cmd = 'npx metricguard estimate --users ' + users + ' --routes ' + routes + ' --statuses ' + statuses + ' --hosts ' + hosts + (isHist ? ' --buckets ' + buckets : '');
+    elOutCliCmd.textContent = cmd;
+  }
+
+  function clearCalcPresetActive() {
+    document.querySelectorAll('#panel-calc .preset-btn').forEach((b) => b.classList.remove('active'));
+  }
+
+  function applyCalcPreset(key) {
+    const p = CALC_PRESETS[key];
+    if (!p) return;
+    elInUsers.value = p.users;
+    elRngUsers.value = usersToSlider(p.users);
+    elInRoutes.value = p.routes;
+    elRngRoutes.value = Math.min(100, p.routes);
+    elInStatuses.value = p.statuses;
+    elRngStatuses.value = Math.min(20, p.statuses);
+    elInHosts.value = p.hosts;
+    elRngHosts.value = Math.min(100, p.hosts);
+    elChkHist.checked = p.hist;
+    elInBuckets.value = p.buckets;
+    elRngBuckets.value = Math.min(60, p.buckets);
+    document.querySelectorAll('#panel-calc .preset-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-preset') === key);
+    });
+    updateCalculator();
+  }
+
+  document.querySelectorAll('#panel-calc .preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => applyCalcPreset(btn.getAttribute('data-preset')));
+  });
+
+  elRngUsers.addEventListener('input', () => {
+    elInUsers.value = sliderToUsers(elRngUsers.value);
+    clearCalcPresetActive();
+    updateCalculator();
+  });
+  elInUsers.addEventListener('input', () => {
+    const v = Math.max(1, Number(elInUsers.value) || 1);
+    elRngUsers.value = usersToSlider(v);
+    clearCalcPresetActive();
+    updateCalculator();
+  });
+
+  function bindLinearPair(rng, inp) {
+    rng.addEventListener('input', () => {
+      inp.value = rng.value;
+      clearCalcPresetActive();
+      updateCalculator();
+    });
+    inp.addEventListener('input', () => {
+      const maxRng = Number(rng.max);
+      const minRng = Number(rng.min);
+      const v = Math.max(minRng, Math.min(maxRng, Number(inp.value) || minRng));
+      rng.value = v;
+      clearCalcPresetActive();
+      updateCalculator();
+    });
+  }
+  bindLinearPair(elRngRoutes, elInRoutes);
+  bindLinearPair(elRngStatuses, elInStatuses);
+  bindLinearPair(elRngHosts, elInHosts);
+  bindLinearPair(elRngBuckets, elInBuckets);
+
+  elChkHist.addEventListener('change', () => {
+    clearCalcPresetActive();
+    updateCalculator();
+  });
+
+  elBtnCopyCli.addEventListener('click', () => copyText(elOutCliCmd.textContent, elBtnCopyCli, 'Copy CLI'));
+
+  /* =========================================================================
+   * 5. BROWSER PORT OF METRICGUARD v1.1.0 STATIC LINTER & GUARDRAILS ENGINE
+   * ========================================================================= */
+  const HIGH_CARDINALITY_KEYS = new Set([
+    'user_id', 'userid', 'user', 'uid',
+    'customer_id', 'customerid', 'cust_id',
+    'account_id', 'accountid', 'acct_id',
+    'tenant_id', 'tenantid', 'org_id', 'orgid', 'organization_id', 'workspace_id',
+    'session_id', 'sessionid', 'sid',
+    'request_id', 'requestid', 'req_id', 'reqid', 'correlation_id', 'correlationid',
+    'trace_id', 'traceid', 'span_id', 'spanid',
+    'order_id', 'orderid', 'transaction_id', 'transactionid', 'tx_id', 'txid',
+    'payment_id', 'paymentid', 'invoice_id', 'invoiceid', 'charge_id', 'subscription_id',
+    'device_id', 'deviceid', 'client_id', 'clientid', 'visitor_id', 'anonymous_id',
+    'uuid', 'guid', 'id', 'entity_id', 'object_id', 'record_id', 'item_id', 'product_id',
+    'ip', 'ip_address', 'ipaddress', 'client_ip', 'remote_ip', 'remote_addr', 'source_ip',
+    'pod_name', 'pod_id', 'container_id', 'instance_id', 'hostname', 'node_id',
+    'token', 'jwt', 'api_key', 'apikey', 'access_token', 'refresh_token',
+    'hash', 'checksum', 'digest', 'etag', 'nonce', 'cursor', 'filename', 'file_path', 'filepath',
+    'url', 'full_url', 'raw_url', 'request_url', 'uri', 'query_string', 'referer', 'referrer',
+    'user_agent', 'useragent',
+  ]);
+
+  const PII_KEYS = new Set([
+    'email', 'email_address', 'user_email', 'customer_email',
+    'phone', 'phone_number', 'mobile', 'tel',
+    'ssn', 'social_security', 'national_id', 'passport', 'tax_id',
+    'credit_card', 'card_number', 'pan', 'cvv', 'iban', 'bank_account',
+    'password', 'passwd', 'secret', 'authorization', 'cookie', 'set_cookie',
+    'full_name', 'first_name', 'last_name', 'address', 'street_address', 'dob', 'birth_date',
+  ]);
+
+  const TIMESTAMP_KEYS = new Set([
+    'timestamp', 'ts', 'created_at', 'createdat', 'updated_at', 'updatedat',
+    'event_time', 'event_timestamp', 'epoch', 'datetime', 'iso_time',
+  ]);
+
+  const RULES = {
+    MG001: { id: 'MG001', severity: 'critical', title: 'Unbounded identifier used as metric label', remediation: 'Remove the unbounded ID from metric labels and move it to structured logs or trace spans.' },
+    MG002: { id: 'MG002', severity: 'critical', title: 'Raw un-normalized HTTP URL/path passed as metric label', remediation: 'Use matched parameterized route template (req.route?.path) or regex ID normalization.' },
+    MG003: { id: 'MG003', severity: 'critical', title: 'Dynamic string interpolation used in metric name', remediation: 'Use a static constant metric name and pass finite enum labels separately.' },
+    MG004: { id: 'MG004', severity: 'high', title: 'Unbounded exception message or stack trace in metric label', remediation: 'Emit a fixed error code enum on metrics and keep err.message in structured logs.' },
+    MG005: { id: 'MG005', severity: 'high', title: 'Unvalidated object spread directly into metric labels', remediation: 'Explicitly pick a bounded allowlist of finite fields before calling metrics.' },
+    MG006: { id: 'MG006', severity: 'high', title: 'Metric instrument instantiated inside HTTP handler or loop', remediation: 'Instantiate metric instruments once at module initialization scope and reuse.' },
+    MG007: { id: 'MG007', severity: 'high', title: 'Datadog DogStatsD legacy .histogram() multiplies custom metrics 5x-6x', remediation: 'Switch from statsd.histogram(...) to statsd.distribution(...) for a single metric family.' },
+    MG008: { id: 'MG008', severity: 'high', title: 'Metric defines >= 6 label dimensions (Cartesian product risk)', remediation: 'Keep metric dimensions <= 4-5 bounded keys; move high-dimensional slicing to logs/traces.' },
+    MG009: { id: 'MG009', severity: 'medium', title: 'Histogram configured with > 20 buckets (combos x (buckets + 2) series)', remediation: 'Limit explicit buckets to 8-15 SLO boundaries (+2 _sum/_count per combo) or use Native/Exponential Histograms.' },
+    MG010: { id: 'MG010', severity: 'medium', title: 'OpenTelemetry MeterProvider missing views or cardinalityLimit', remediation: 'Configure MeterProvider views with explicit attributeKeys allowlists and cardinalityLimit.' },
+    MG011: { id: 'MG011', severity: 'high', title: 'AWS CloudWatch EMF / PutMetricData uses unbounded dimension ($0.30/metric/mo)', remediation: 'Keep CloudWatch Dimensions low-cardinality and move IDs to EMF setProperty() logs.' },
+    MG012: { id: 'MG012', severity: 'high', title: 'Untrusted HTTP client input (headers/query/body/IP) in metric label', remediation: 'Map client inputs through a strict finite allowlist with an "other" fallback.' },
+    MG013: { id: 'MG013', severity: 'medium', title: 'Timestamp / Date / epoch value attached as metric label', remediation: 'Remove timestamp labels — the TSDB natively indexes every sample by timestamp.' },
+    MG014: { id: 'MG014', severity: 'medium', title: 'express-prom-bundle enabled with includePath without normalizePath', remediation: 'Configure normalizePath regex rules or set includePath: false.' },
+    MG015: { id: 'MG015', severity: 'medium', title: 'PII / sensitive field leaked into immutable TSDB metric label', remediation: 'Strip PII from metric labels completely; hash off-metric in logs if required.' },
+    MG016: { id: 'MG016', severity: 'low', title: 'Prometheus metric name violates snake_case / _total counter convention', remediation: 'Use lowercase snake_case ending in _total for Counters (e.g. http_requests_total).' },
+  };
+
+  const SEVERITY_ORDER = { critical: 4, high: 3, medium: 2, low: 1 };
+  const UNBOUNDED_LABEL_RULES = new Set(['MG001', 'MG002', 'MG004', 'MG005', 'MG011', 'MG012', 'MG013', 'MG014', 'MG015']);
+
+  function normalizeKey(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^['"`]|['"`]$/g, '')
+      .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+      .replace(/[\s.-]+/g, '_')
+      .toLowerCase();
+  }
+
+  function getBoundedSubstituteHint(opts) {
+    const ruleId = opts.ruleId;
+    if (!UNBOUNDED_LABEL_RULES.has(ruleId)) return null;
+    const normKey = normalizeKey(opts.labelKey);
+    const combined = (normKey + ' ' + String(opts.evidence || '').toLowerCase() + ' ' + String(opts.valueExpr || '').toLowerCase());
+    const displayLabel = normKey || String(opts.evidence || 'label').split(/[=:]/)[0].trim() || 'label';
+    const sdk = opts.sdk || 'generic';
+
+    if (/^(user_id|userid|user|uid|customer_id|customerid|cust_id|account_id|accountid|acct_id|tenant_id|tenantid|org_id|orgid|organization_id|workspace_id)$/.test(normKey) ||
+        /\b(user_id|userid|customer_id|customerid|tenant_id|tenantid|account_id|org_id)\b/.test(combined)) {
+      if (sdk === 'cloudwatch') {
+        return {
+          detectedLabel: displayLabel,
+          replacementLabel: 'plan_tier',
+          summary: 'Replace CloudWatch dimension "' + displayLabel + '" with a bounded tenant/tier bucket and move raw IDs to EMF setProperty() logs.',
+          snippet: "const planTier = ['free', 'pro', 'enterprise'].includes(tenantTier) ? tenantTier : 'other';\nmetrics.setDimensions({ Service: 'app', PlanTier: planTier });\nmetrics.setProperty('" + displayLabel + "', rawId);",
+        };
+      }
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'plan_tier',
+        summary: 'Replace unbounded "' + displayLabel + '" with a bounded tenant/tier bucket (<= 5 enum values) and log raw IDs in traces/structured logs.',
+        snippet: "const planTier = ['free', 'pro', 'enterprise'].includes(user?.plan) ? user.plan : 'other';\n// metric label: { plan_tier: planTier }",
+      };
+    }
+
+    if (ruleId === 'MG002' || ruleId === 'MG014' ||
+        /^(url|full_url|raw_url|request_url|uri|path|route|query_string|referer|referrer)$/.test(normKey) ||
+        /\b(originalurl|req\.url|req\.path|r\.url\.path|full_path|requesturi)\b/.test(combined)) {
+      if (ruleId === 'MG014') {
+        return {
+          detectedLabel: 'path',
+          replacementLabel: 'route',
+          summary: 'Normalize dynamic ID/UUID path segments in express-prom-bundle via normalizePath instead of recording raw URLs.',
+          snippet: "promBundle({ includeMethod: true, includePath: true, normalizePath: [['^/([a-z0-9_-]+)/[0-9a-f-]{36}', '/$1/:uuid'], ['^/([a-z0-9_-]+)/\\\\d+', '/$1/:id']] })",
+        };
+      }
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'route',
+        summary: 'Replace raw URL/path "' + displayLabel + '" with matched req.route?.path or regex \\d+/UUID normalization ("/unmatched" fallback).',
+        snippet: "const route = req.route?.path || String(req.path || '/unmatched').replace(/\\/[0-9a-f-]{36}\\b/gi, '/:uuid').replace(/\\/\\d+\\b/g, '/:id');\n// metric label: { route }",
+      };
+    }
+
+    if (ruleId === 'MG004' || /\b(err\.message|error\.message|e\.message|err\.stack|err\.error\(\)|str\s*\(\s*e\s*\))/.test(combined) ||
+        /^(error|error_message|err_msg|reason|exception)$/.test(normKey)) {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'error_code',
+        summary: 'Replace free-form error string "' + displayLabel + '" with a fixed error code enum and attach err.message to structured logs/traces.',
+        snippet: "const ERROR_CODES = new Set(['TIMEOUT', 'VALIDATION', 'AUTH', 'RATE_LIMIT', 'DB_ERROR', 'UPSTREAM']);\nconst errorCode = ERROR_CODES.has(err?.code) ? err.code : 'UNKNOWN'; // label: { error_code: errorCode }",
+      };
+    }
+
+    if (/^(user_agent|useragent|ua)$/.test(normKey) || /\buser-agent\b|\buseragent\b/.test(combined)) {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'ua_family',
+        summary: 'Replace raw User-Agent "' + displayLabel + '" with a parsed UA family allowlist (chrome|safari|firefox|edge|bot|other).',
+        snippet: "const rawUa = String(req.headers['user-agent'] || '');\nconst uaFamily = /bot|crawler|spider/i.test(rawUa) ? 'bot' : /edg\\//i.test(rawUa) ? 'edge' : /chrome/i.test(rawUa) ? 'chrome' : /firefox/i.test(rawUa) ? 'firefox' : /safari/i.test(rawUa) ? 'safari' : 'other';",
+      };
+    }
+
+    if (/^(ip|ip_address|ipaddress|client_ip|remote_ip|remote_addr|source_ip)$/.test(normKey) ||
+        /\b(req\.ip|req\.ips|remote_addr|remoteaddr|x-forwarded-for|clientip)\b/.test(combined)) {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'edge_region (or drop)',
+        summary: 'Drop raw IP "' + displayLabel + '" from metric labels and hash-off-metric to structured logs.',
+        snippet: "// Drop IP from metric labels; hash off-metric in logs:\nlogger.info({ ip_hash: crypto.createHash('sha256').update(ip + SALT).digest('hex').slice(0, 16) });",
+      };
+    }
+
+    if (ruleId === 'MG015' || PII_KEYS.has(normKey) || /\bemail\b/.test(combined)) {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'drop (hash-off-metric)',
+        summary: 'Drop PII "' + displayLabel + '" from immutable TSDB labels completely; hash-off-metric to structured logs.',
+        snippet: "// Drop '" + displayLabel + "' from metric labels; emit bounded { account_type: 'b2b' | 'b2c' } instead.",
+      };
+    }
+
+    if (ruleId === 'MG013' || TIMESTAMP_KEYS.has(normKey)) {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'drop (TSDB-native)',
+        summary: 'Drop timestamp label "' + displayLabel + '" — the TSDB already indexes every sample by timestamp.',
+        snippet: "// Remove '" + displayLabel + "' from metric labels; use a bounded Histogram for latency buckets instead.",
+      };
+    }
+
+    if (ruleId === 'MG005' || ruleId === 'MG012') {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'explicit allowlist',
+        summary: 'Never forward raw client input or object spread ("' + displayLabel + '") into metric labels; explicitly pick a finite allowlist.',
+        snippet: "const ALLOWED_CHANNELS = new Set(['web', 'ios', 'android']);\nconst channel = ALLOWED_CHANNELS.has(input?.channel) ? input.channel : 'other'; // label: { channel }",
+      };
+    }
+
+    if (sdk === 'cloudwatch') {
+      return {
+        detectedLabel: displayLabel,
+        replacementLabel: 'EMF setProperty() + bounded enum',
+        summary: 'Drop high-cardinality CloudWatch dimension "' + displayLabel + '" ($0.30/metric/mo) -> move to metrics.setProperty().',
+        snippet: "metrics.setDimensions({ Service: 'app', Stage: 'prod', Operation: 'checkout' });\nmetrics.setProperty('" + displayLabel + "', rawValue);",
+      };
+    }
+
+    return {
+      detectedLabel: displayLabel,
+      replacementLabel: 'bounded enum / trace span',
+      summary: 'Drop unbounded label "' + displayLabel + '" from metrics -> attach to trace span attributes/logs and keep metric labels bounded.',
+      snippet: "// Move '" + displayLabel + "' to trace/logs (span.setAttribute('" + displayLabel + "', val)); keep metric labels finite: { operation: 'checkout', status_class: '2xx' }.",
+    };
+  }
+
+  function stripCommentsPreserveLines(source, language) {
+    const isHashLang = language === 'python';
+    const len = source.length;
+    const out = new Array(len);
+    let i = 0;
+    while (i < len) {
+      const ch = source[i];
+      const next = i + 1 < len ? source[i + 1] : '';
+      if (language === 'python' && (source.startsWith('"""', i) || source.startsWith("'''", i))) {
+        const q = source.slice(i, i + 3);
+        out[i] = source[i]; out[i + 1] = source[i + 1]; out[i + 2] = source[i + 2];
+        i += 3;
+        while (i < len && !source.startsWith(q, i)) {
+          if (source[i] === '\\' && i + 1 < len) { out[i] = source[i]; out[i + 1] = source[i + 1]; i += 2; }
+          else { out[i] = source[i]; i += 1; }
+        }
+        if (i < len) { out[i] = source[i]; out[i + 1] = source[i + 1]; out[i + 2] = source[i + 2]; i += 3; }
+        continue;
+      }
+      if (ch === '"' || ch === "'" || (!isHashLang && ch === '`')) {
+        const quote = ch;
+        out[i] = ch;
+        i += 1;
+        while (i < len) {
+          const c = source[i];
+          out[i] = c;
+          if (c === '\\' && i + 1 < len) { out[i + 1] = source[i + 1]; i += 2; continue; }
+          i += 1;
+          if (c === quote) break;
+        }
+        continue;
+      }
+      if (!isHashLang && ch === '/' && next === '/') {
+        while (i < len && source[i] !== '\n') { out[i] = source[i] === '\r' ? '\r' : ' '; i += 1; }
+        continue;
+      }
+      if (!isHashLang && ch === '/' && next === '*') {
+        out[i] = ' '; out[i + 1] = ' '; i += 2;
+        while (i < len) {
+          if (source[i] === '*' && i + 1 < len && source[i + 1] === '/') { out[i] = ' '; out[i + 1] = ' '; i += 2; break; }
+          out[i] = (source[i] === '\n' || source[i] === '\r') ? source[i] : ' ';
+          i += 1;
+        }
+        continue;
+      }
+      if (isHashLang && ch === '#') {
+        while (i < len && source[i] !== '\n') { out[i] = source[i] === '\r' ? '\r' : ' '; i += 1; }
+        continue;
+      }
+      out[i] = ch;
+      i += 1;
+    }
+    return out.join('');
+  }
+
+  function extractBalanced(code, openIdx, openCh, closeCh) {
+    if (code[openIdx] !== openCh) return null;
+    let depth = 0;
+    let i = openIdx;
+    while (i < code.length) {
+      const c = code[i];
+      if (c === '"' || c === "'" || c === '`') {
+        const q = c;
+        i += 1;
+        while (i < code.length) {
+          if (code[i] === '\\') { i += 2; continue; }
+          const cur = code[i];
+          i += 1;
+          if (cur === q) break;
+        }
+        continue;
+      }
+      if (c === openCh) depth += 1;
+      else if (c === closeCh) {
+        depth -= 1;
+        if (depth === 0) return { text: code.slice(openIdx, i + 1), start: openIdx, end: i + 1 };
+      }
+      i += 1;
+    }
+    return null;
+  }
+
+  function splitTopLevel(body) {
+    const parts = [];
+    let start = 0, paren = 0, bracket = 0, brace = 0, i = 0;
+    while (i < body.length) {
+      const c = body[i];
+      if (c === '"' || c === "'" || c === '`') {
+        const q = c; i += 1;
+        while (i < body.length) {
+          if (body[i] === '\\') { i += 2; continue; }
+          const cur = body[i]; i += 1;
+          if (cur === q) break;
+        }
+        continue;
+      }
+      if (c === '(') paren += 1;
+      else if (c === ')') paren -= 1;
+      else if (c === '[') bracket += 1;
+      else if (c === ']') bracket -= 1;
+      else if (c === '{') brace += 1;
+      else if (c === '}') brace -= 1;
+      else if (c === ',' && paren === 0 && bracket === 0 && brace === 0) {
+        parts.push(body.slice(start, i).trim());
+        start = i + 1;
+      }
+      i += 1;
+    }
+    const tail = body.slice(start).trim();
+    if (tail) parts.push(tail);
+    return parts;
+  }
+
+  function findTopLevelColon(str) {
+    let paren = 0, bracket = 0, brace = 0;
+    for (let i = 0; i < str.length; i++) {
+      const c = str[i];
+      if (c === '"' || c === "'" || c === '`') {
+        const q = c; i += 1;
+        while (i < str.length) {
+          if (str[i] === '\\') { i += 2; continue; }
+          if (str[i] === q) break;
+          i += 1;
+        }
+        continue;
+      }
+      if (c === '(') paren += 1;
+      else if (c === ')') paren -= 1;
+      else if (c === '[') bracket += 1;
+      else if (c === ']') bracket -= 1;
+      else if (c === '{') brace += 1;
+      else if (c === '}') brace -= 1;
+      else if (c === ':' && paren === 0 && bracket === 0 && brace === 0) return i;
+    }
+    return -1;
+  }
+
+  function indexToLineCol(source, index) {
+    let line = 1, lastNl = -1;
+    for (let i = 0; i < index && i < source.length; i++) {
+      if (source[i] === '\n') { line += 1; lastNl = i; }
+    }
+    return { line, column: index - lastNl };
+  }
+
+  function isLineSuppressed(rawLines, lineNum, ruleId) {
+    const cands = [rawLines[lineNum - 1] || '', rawLines[lineNum - 2] || ''];
+    for (const text of cands) {
+      const m = text.match(/metricguard-ignore(?:\s+([A-Z0-9,\s]+))?/i);
+      if (m) {
+        if (!m[1] || !m[1].trim()) return true;
+        const codes = m[1].toUpperCase().split(/[\s,]+/).filter(Boolean);
+        if (codes.includes(ruleId)) return true;
+      }
+    }
+    return false;
+  }
+
+  function extractLabelEntries(argText) {
+    const entries = [];
+    const trimmed = argText.trim();
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      for (const item of splitTopLevel(trimmed.slice(1, -1))) {
+        if (!item) continue;
+        if (item.startsWith('...')) { entries.push({ kind: 'spread', key: item, value: item }); continue; }
+        const colonIdx = findTopLevelColon(item);
+        if (colonIdx !== -1) {
+          entries.push({ kind: 'kv', key: item.slice(0, colonIdx).trim().replace(/^['"`]|['"`]$/g, ''), value: item.slice(colonIdx + 1).trim() });
+        } else if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(item)) {
+          entries.push({ kind: 'kv', key: item, value: item });
+        }
+      }
+      return entries;
+    }
+    if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+      for (const item of splitTopLevel(trimmed.slice(1, -1))) {
+        if (!item) continue;
+        const tagPair = item.match(/^[`'"]([A-Za-z0-9_.-]+)\s*:\s*([\s\S]*)[`'"]$/);
+        if (tagPair) { entries.push({ kind: 'tag', key: tagPair[1], value: tagPair[2] }); continue; }
+        const concatPair = item.match(/^['"]([A-Za-z0-9_.-]+):['"]\s*\+\s*(.+)$/);
+        if (concatPair) { entries.push({ kind: 'tag', key: concatPair[1], value: concatPair[2] }); continue; }
+        const fstrPair = item.match(/^f['"]([A-Za-z0-9_.-]+)\s*:\s*([\s\S]*)['"]$/);
+        if (fstrPair) { entries.push({ kind: 'tag', key: fstrPair[1], value: fstrPair[2] }); continue; }
+        const plainStr = item.match(/^['"]([A-Za-z0-9_.-]+)['"]$/);
+        if (plainStr) { entries.push({ kind: 'labelName', key: plainStr[1], value: '' }); continue; }
+        entries.push({ kind: 'valueOnly', key: '', value: item });
+      }
+      return entries;
+    }
+    const kwMatch = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([\s\S]+)$/);
+    if (kwMatch) { entries.push({ kind: 'kv', key: kwMatch[1], value: kwMatch[2] }); return entries; }
+    const goAttr = trimmed.match(/(?:attribute|label)\.(?:String|Int|Int64|Float64|Bool|KeyValue)\s*\(\s*['"]([^'"]+)['"]\s*,\s*([\s\S]+)\)$/);
+    if (goAttr) { entries.push({ kind: 'kv', key: goAttr[1], value: goAttr[2] }); return entries; }
+    const goMap = trimmed.match(/(?:prometheus\.Labels|map\[string\]string)\s*(\{[\s\S]*\})$/);
+    if (goMap) return extractLabelEntries(goMap[1]);
+    return entries;
+  }
+
+  function extractBucketCountFromText(text) {
+    const propIdx = text.search(/\b[Bb]uckets\s*[:=]\s*/);
+    if (propIdx === -1) return null;
+    const sepIdx = text.slice(propIdx).search(/[:=]/);
+    const afterSep = text.slice(propIdx + sepIdx + 1).trim();
+    if (afterSep.startsWith('[')) {
+      const blk = extractBalanced(afterSep, 0, '[', ']');
+      if (blk) { const items = splitTopLevel(blk.text.slice(1, -1)); if (items.length) return items.length; }
+    } else if (afterSep.startsWith('(')) {
+      const blk = extractBalanced(afterSep, 0, '(', ')');
+      if (blk) { const items = splitTopLevel(blk.text.slice(1, -1)); if (items.length) return items.length; }
+    } else {
+      if (/^\[\]float(?:64|32)\s*\{/.test(afterSep)) {
+        const blk = extractBalanced(afterSep, afterSep.indexOf('{'), '{', '}');
+        if (blk) { const items = splitTopLevel(blk.text.slice(1, -1)); if (items.length) return items.length; }
+      }
+      const gen = afterSep.match(/(?:linearBuckets|exponentialBuckets|LinearBuckets|ExponentialBuckets)\s*\([^,]+,[^,]+,\s*(\d+)\s*\)/);
+      if (gen) return Number(gen[1]);
+    }
+    return null;
+  }
+
+  function isInsideHandlerOrLoop(cleanCode, idx) {
+    const prefix = cleanCode.slice(Math.max(0, idx - 600), idx);
+    const handlerRe = /(?:app|router|fastify|server|hono)\.(?:get|post|put|patch|delete|all|use)\s*\([^\{]{0,180}(?:=>|function\s*\([^)]*\))\s*\{|export\s+(?:async\s+)?function\s+(?:GET|POST|PUT|PATCH|DELETE|handler)\s*\([^)]*\)\s*\{|@(?:app|router)\.(?:get|post|put|delete|route)\s*\([\s\S]{0,160}def\s+|http\.HandleFunc\s*\(|func\s+[A-Za-z0-9_]+\s*\([^)]*http\.ResponseWriter/g;
+    const loopRe = /\b(?:for|while)\s*\([^\{]{0,120}\)\s*\{|\.(?:forEach|map)\s*\([^\{]{0,120}(?:=>|function\s*\([^)]*\))\s*\{|\bfor\s+[A-Za-z0-9_,\s]+\s+in\s+[^\n:]+:/g;
+    const check = (re) => {
+      const matches = Array.from(prefix.matchAll(re));
+      if (!matches.length) return false;
+      const last = matches[matches.length - 1];
+      const tail = prefix.slice(last.index);
+      const opens = (tail.match(/\{/g) || []).length;
+      const closes = (tail.match(/\}/g) || []).length;
+      if (opens > 0) return opens > closes;
+      return /def\s+|for\s+/.test(last[0]) && !/\n[^\s]/.test(tail.slice(last[0].length));
+    };
+    return check(handlerRe) || check(loopRe);
+  }
+
+  function estimateFindingImpact(finding, profileName) {
+    const profile = SCALE_PROFILES[profileName] || SCALE_PROFILES.startup;
+    let estimatedSeries = 500;
+    let histogramMath = null;
+    switch (finding.ruleId) {
+      case 'MG001': estimatedSeries = profile.activeUsers * 3; break;
+      case 'MG002': estimatedSeries = profile.uniqueUrls * 3; break;
+      case 'MG003': estimatedSeries = profile.activeUsers * 2; break;
+      case 'MG004': estimatedSeries = profile.errorVariants * 4; break;
+      case 'MG005': estimatedSeries = profile.activeUsers * 4; break;
+      case 'MG006': estimatedSeries = Math.min(profile.dailyRequests, 50000); break;
+      case 'MG007': estimatedSeries = profile.routes * 3 * profile.hosts * 5; break;
+      case 'MG008': estimatedSeries = Math.min(Math.pow(5, Math.max(6, (finding.meta && finding.meta.labelCount) || 6)), 250000); break;
+      case 'MG009': {
+        const buckets = (finding.meta && finding.meta.bucketCount) || 30;
+        histogramMath = calcClassicHistogramSeries(profile.routes * 3, buckets);
+        estimatedSeries = histogramMath.totalSeries;
+        break;
+      }
+      case 'MG010': estimatedSeries = 2000; break;
+      case 'MG011': estimatedSeries = profile.activeUsers * 2; break;
+      case 'MG012': estimatedSeries = Math.min(profile.dailyRequests, 100000); break;
+      case 'MG013': estimatedSeries = 86400; break;
+      case 'MG014': estimatedSeries = profile.uniqueUrls * 2; break;
+      case 'MG015': estimatedSeries = profile.activeUsers * 2; break;
+      case 'MG016': estimatedSeries = 0; break;
+      default: estimatedSeries = 1000;
+    }
+    if (!histogramMath && estimatedSeries > 0 && finding.meta && finding.meta.isHistogram && finding.ruleId !== 'MG006' && finding.ruleId !== 'MG016') {
+      histogramMath = calcClassicHistogramSeries(estimatedSeries, finding.meta.bucketCount || DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS);
+      estimatedSeries = histogramMath.totalSeries;
+    }
+    return {
+      estimatedSeries,
+      datadogMonthlyUsd: roundUsd(estimatedSeries * VENDOR_RATES.datadogPerSeriesUsd),
+      cloudwatchMonthlyUsd: calcCloudWatchMonthlyUsd(estimatedSeries),
+      grafanaMonthlyUsd: roundUsd(estimatedSeries * VENDOR_RATES.grafanaPerSeriesUsd),
+      prometheusRamMb: Math.round(((estimatedSeries * VENDOR_RATES.prometheusRamKbPerSeries) / 1024) * 10) / 10,
+      triggersOtelOverflow: estimatedSeries > VENDOR_RATES.otelDefaultCardinalityCap,
+      histogramMath,
+    };
+  }
+
+  function scanSourceBrowser(source, language, scaleProfile) {
+    const cleanCode = stripCommentsPreserveLines(source, language);
+    const sdkPatterns = [
+      { sdk: 'prometheus', re: /\b(?:prom-client|@prometheus-io\/client|express-prom-bundle|prometheus_client|prometheus\/client_golang|promauto)\b|\bnew\s+(?:promClient\.|client\.|prometheus\.)?(?:Counter|Histogram|Gauge|Summary)\s*\(/ },
+      { sdk: 'opentelemetry', re: /@opentelemetry\/(?:api|sdk-metrics)|opentelemetry\.metrics|go\.opentelemetry\.io\/otel\/metric|\b(?:getMeter|createCounter|createHistogram|createUpDownCounter|MeterProvider)\s*\(/ },
+      { sdk: 'datadog', re: /\b(?:hot-shots|dd-trace|datadog-metrics|dogstatsd|from\s+datadog\s+import)\b|\bnew\s+(?:StatsD|DogStatsD)\s*\(|\b(?:dogstatsd|statsd)\.(?:increment|decrement|gauge|histogram|distribution|timing|set|count)\s*\(/i },
+      { sdk: 'cloudwatch', re: /\b(?:aws-embedded-metrics|aws_embedded_metrics|createMetricsLogger|PutMetricDataCommand|put_metric_data|putDimensions|setDimensions|put_dimensions|set_dimensions)\b/ },
+      { sdk: 'sentry', re: /\bSentry\.metrics\.(?:increment|distribution|gauge|set|timing)\s*\(/ },
+    ];
+    const sdks = sdkPatterns.filter((p) => p.re.test(cleanCode)).map((p) => p.sdk);
+    if (!sdks.length) {
+      return { sdks: [], findings: [], totalSeries: 0, ddUsd: 0, cwUsd: 0, bySeverity: { critical: 0, high: 0, medium: 0, low: 0 } };
+    }
+
+    const rawLines = source.split(/\r?\n/);
+    const findings = [];
+    const seen = new Set();
+
+    const UNTRUSTED_RE = /\b(?:req|request|ctx|c)\.(?:headers(?:\.[A-Za-z0-9_]+|\[[^\]]+\])|query(?:\.[A-Za-z0-9_]+|\[[^\]]+\])?|body(?:\.[A-Za-z0-9_]+|\[[^\]]+\])?|ip|ips|cookies)|\bsearchParams\.get\s*\(|\brequest\.(?:args|form|headers|remote_addr)\b|\br\.Header\.Get\s*\(|\br\.RemoteAddr\b/i;
+    const RAW_URL_RE = /\b(?:req|request|ctx|c)\.(?:originalUrl|url|path|full_path|baseUrl)\b|\br\.URL\.(?:Path|String\(\)|RawQuery)\b|\br\.RequestURI\b|\brequest\.get_full_path\s*\(/;
+    const ERROR_MSG_RE = /\b(?:err|error|e|ex|exc)\.(?:message|stack|toString\(\)|Error\(\))|\bstr\s*\(\s*(?:e|err|exc|error)\s*\)/;
+    const TIMESTAMP_RE = /\bDate\.now\s*\(\)|\bnew\s+Date\s*\([^)]*\)\.(?:toISOString|getTime|valueOf)\s*\(\)|\btime\.(?:time|time_ns|Now)\s*\(\)|\bdatetime\.(?:now|utcnow)\s*\(/;
+    const SPREAD_RE = /\.\.\.\s*(?:req\.(?:query|params|body|headers)|request\.(?:query|params|body|headers)|payload|metadata|meta|user|context|ctx|extra|tags|labels|attrs|attributes|props|input|data)\b|\*\*\s*(?:kwargs|request\.args|params|metadata|labels|tags)\b/;
+
+    function emit(ruleId, charIdx, sdkHint, evidence, detail, meta) {
+      const rule = RULES[ruleId];
+      if (!rule) return;
+      const loc = indexToLineCol(cleanCode, charIdx);
+      if (isLineSuppressed(rawLines, loc.line, ruleId)) return;
+      const dedupeKey = loc.line + ':' + ruleId + ':' + String(evidence).toLowerCase();
+      if (seen.has(dedupeKey)) return;
+      seen.add(dedupeKey);
+      const resolvedSdk = (sdkHint && sdks.includes(sdkHint)) ? sdkHint : (sdkHint || sdks[0] || 'generic');
+      const m = meta || {};
+      const sub = getBoundedSubstituteHint({
+        ruleId,
+        labelKey: m.labelKey || '',
+        evidence,
+        valueExpr: m.valueExpr || '',
+        sdk: resolvedSdk,
+      });
+      const f = {
+        ruleId,
+        severity: rule.severity,
+        title: rule.title,
+        message: detail || rule.title,
+        remediation: sub ? sub.summary : rule.remediation,
+        boundedSubstitute: sub,
+        sdk: resolvedSdk,
+        line: loc.line,
+        evidence: String(evidence),
+        snippet: (rawLines[loc.line - 1] || '').trim().slice(0, 180),
+        meta: m,
+        labelKey: m.labelKey || (sub ? sub.detectedLabel : ''),
+      };
+      f.impact = estimateFindingImpact(f, scaleProfile);
+      findings.push(f);
+    }
+
+    function inspectEntry(entry, charIdx, sdkHint, isCw, extraMeta) {
+      const normKey = normalizeKey(entry.key);
+      const rawKey = String(entry.key || '').replace(/^['"`]|['"`]$/g, '').trim();
+      const val = String(entry.value || '');
+      const baseMeta = Object.assign({}, extraMeta || {});
+      if (rawKey && !/^arg\d+$/i.test(rawKey)) baseMeta.labelKey = rawKey;
+      if (val) baseMeta.valueExpr = val.slice(0, 80);
+
+      if (entry.kind === 'spread' || SPREAD_RE.test(val)) {
+        emit('MG005', charIdx, sdkHint, entry.key || val.slice(0, 40), 'Unvalidated object spread (' + (entry.key || val.slice(0, 40)) + ') passed directly into metric labels.', baseMeta);
+        return;
+      }
+      if (RAW_URL_RE.test(val)) {
+        emit('MG002', charIdx, sdkHint, (entry.key || 'url') + '=' + val.slice(0, 45), 'Raw un-normalized URL expression (' + val.slice(0, 45) + ') passed into metric label "' + (entry.key || 'url') + '".', Object.assign({}, baseMeta, { labelKey: baseMeta.labelKey || 'url' }));
+        return;
+      }
+      if (ERROR_MSG_RE.test(val)) {
+        emit('MG004', charIdx, sdkHint, (entry.key || 'error') + '=' + val.slice(0, 45), 'Unbounded exception message (' + val.slice(0, 45) + ') passed into metric label "' + (entry.key || 'error') + '".', Object.assign({}, baseMeta, { labelKey: baseMeta.labelKey || 'error' }));
+        return;
+      }
+      if (TIMESTAMP_RE.test(val) || (normKey && TIMESTAMP_KEYS.has(normKey))) {
+        emit('MG013', charIdx, sdkHint, entry.key || val.slice(0, 40), 'Timestamp value (' + (entry.key || val.slice(0, 40)) + ') attached as metric label — creates a new series every tick.', Object.assign({}, baseMeta, { labelKey: baseMeta.labelKey || 'timestamp' }));
+        return;
+      }
+      if (UNTRUSTED_RE.test(val)) {
+        const inferred = /user-agent/i.test(val) ? 'user_agent' : /ip|remote/i.test(val) ? 'ip' : 'input';
+        emit('MG012', charIdx, sdkHint, (entry.key || 'input') + '=' + val.slice(0, 45), 'Untrusted client input (' + val.slice(0, 45) + ') passed into metric label "' + (entry.key || 'input') + '" (Cardinality DoS).', Object.assign({}, baseMeta, { labelKey: baseMeta.labelKey || inferred }));
+        return;
+      }
+      if (normKey && PII_KEYS.has(normKey)) {
+        emit('MG015', charIdx, sdkHint, entry.key, 'PII / sensitive field "' + entry.key + '" passed as metric label — immutable TSDB hazard + cardinality explosion.', baseMeta);
+        return;
+      }
+      if (normKey && HIGH_CARDINALITY_KEYS.has(normKey)) {
+        if (isCw) {
+          emit('MG011', charIdx, 'cloudwatch', entry.key, 'AWS CloudWatch dimension "' + entry.key + '" is unbounded ($0.30/custom metric/month). Move to EMF setProperty() instead.', baseMeta);
+        } else {
+          emit('MG001', charIdx, sdkHint, entry.key, 'Unbounded high-cardinality identifier "' + entry.key + '" used as metric label.', baseMeta);
+        }
+        return;
+      }
+      const valHit = val.match(/\b(userId|user_id|customerId|customer_id|requestId|request_id|orderId|order_id|sessionId|session_id|traceId|trace_id|email|uuid|clientIp|remoteAddr)\b/);
+      if (valHit) {
+        const rid = /email/i.test(valHit[1]) ? 'MG015' : (isCw ? 'MG011' : 'MG001');
+        emit(rid, charIdx, isCw ? 'cloudwatch' : sdkHint, (entry.key || 'label') + ':' + valHit[1], 'High-cardinality value "' + valHit[1] + '" assigned to metric label "' + (entry.key || 'label') + '".', Object.assign({}, baseMeta, { labelKey: baseMeta.labelKey || valHit[1] }));
+      }
+    }
+
+    function inspectContainer(argText, charIdx, sdkHint, isCw, extraMeta) {
+      const entries = extractLabelEntries(argText);
+      const keyCount = entries.filter((e) => e.kind === 'kv' || e.kind === 'labelName' || e.kind === 'tag').length;
+      if (keyCount >= 6) {
+        emit('MG008', charIdx, sdkHint, keyCount + ' dimensions', 'Metric attaches ' + keyCount + ' label dimensions (>= 6) — Cartesian product risk.', Object.assign({}, extraMeta || {}, { labelCount: keyCount }));
+      }
+      for (const e of entries) inspectEntry(e, charIdx, sdkHint, isCw, extraMeta);
+    }
+
+    // Track Prometheus Histogram / Summary vars
+    const histogramVars = new Map();
+    const summaryVars = new Set();
+    const histDeclPatterns = [
+      /(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*new\s+(?:[A-Za-z_$][\w$]*\.)?(Histogram|Summary)\s*\(/g,
+      /^[\t ]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:prometheus_client\.)?(Histogram|Summary)\s*\(/gm,
+      /\b(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(?:promauto|prometheus)\.New(Histogram|Summary)(?:Vec)?\s*\(/g,
+    ];
+    for (const re of histDeclPatterns) {
+      let hm;
+      while ((hm = re.exec(cleanCode)) !== null) {
+        if (hm[2] === 'Summary') { summaryVars.add(hm[1]); continue; }
+        const openIdx = cleanCode.indexOf('(', hm.index);
+        const blk = extractBalanced(cleanCode, openIdx, '(', ')');
+        const b = blk ? extractBucketCountFromText(blk.text) : null;
+        histogramVars.set(hm[1], { isHistogram: true, bucketCount: b != null ? b : DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS });
+      }
+    }
+
+    // PASS 1: Prometheus constructors
+    const promCtorRe = /\b(?:new\s+(?:[A-Za-z_$][\w$]*\.)?(Counter|Histogram|Gauge|Summary)|(?:promauto|prometheus)\.New(Counter|Histogram|Gauge|Summary)(?:Vec)?|(?<![.\w])(Counter|Histogram|Gauge|Summary))\s*\(/g;
+    let m;
+    while ((m = promCtorRe.exec(cleanCode)) !== null) {
+      const kind = m[1] || m[2] || m[3];
+      const openIdx = cleanCode.indexOf('(', m.index);
+      const blk = extractBalanced(cleanCode, openIdx, '(', ')');
+      if (!blk) continue;
+      const args = splitTopLevel(blk.text.slice(1, -1));
+      const parsedBuckets = kind === 'Histogram' ? extractBucketCountFromText(blk.text) : null;
+      const histMeta = kind === 'Histogram' ? { isHistogram: true, bucketCount: parsedBuckets != null ? parsedBuckets : DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS } : null;
+
+      if (isInsideHandlerOrLoop(cleanCode, m.index)) {
+        emit('MG006', m.index, 'prometheus', 'new ' + kind + '()', 'Prometheus ' + kind + ' instantiated inside an HTTP handler or loop — leaks memory or crashes registry.');
+      }
+
+      if (args[0] && args[0].startsWith('{')) {
+        const cfg = args[0];
+        const cfgBase = cleanCode.indexOf(cfg, openIdx) !== -1 ? cleanCode.indexOf(cfg, openIdx) : openIdx;
+        const nameProp = cfg.match(/\bname\s*:\s*([^,}\n]+)/);
+        if (nameProp) {
+          const ne = nameProp[1].trim();
+          if (/`[^`]*\$\{/.test(ne) || /\+/.test(ne)) {
+            emit('MG003', m.index, 'prometheus', ne.slice(0, 50), 'Dynamic expression (' + ne.slice(0, 50) + ') used as Prometheus metric name.');
+          } else if (/^['"`][A-Za-z0-9_:.-]+['"`]$/.test(ne)) {
+            const cn = ne.replace(/^['"`]|['"`]$/g, '');
+            if (/[A-Z-]/.test(cn) || (kind === 'Counter' && !cn.endsWith('_total'))) {
+              emit('MG016', m.index, 'prometheus', cn, 'Prometheus ' + kind + ' name "' + cn + '" should use lowercase snake_case' + (kind === 'Counter' ? ' ending in _total' : '') + '.');
+            }
+          }
+        }
+        const lnIdx = cfg.search(/\blabelNames\s*:\s*\[/);
+        if (lnIdx !== -1) {
+          const arrBlk = extractBalanced(cfg, cfg.indexOf('[', lnIdx), '[', ']');
+          if (arrBlk) inspectContainer(arrBlk.text, cfgBase + lnIdx, 'prometheus', false, histMeta);
+        }
+        if (parsedBuckets && parsedBuckets > 20) {
+          emit('MG009', m.index, 'prometheus', parsedBuckets + ' buckets', 'Histogram defines ' + parsedBuckets + ' buckets (> 20) — emits ' + (parsedBuckets + 2) + ' series per combo (' + parsedBuckets + ' _bucket + _sum + _count).', { isHistogram: true, bucketCount: parsedBuckets });
+        }
+      }
+
+      if (language === 'python' && args.length >= 2) {
+        if (/^f['"]/.test(args[0]) || /\+/.test(args[0])) {
+          emit('MG003', m.index, 'prometheus', args[0].slice(0, 50), 'Dynamic metric name in Python Prometheus ' + kind + '.');
+        }
+        for (const a of args.slice(2)) {
+          if (/^buckets\s*=/i.test(a) && parsedBuckets && parsedBuckets > 20) {
+            emit('MG009', m.index, 'prometheus', parsedBuckets + ' buckets', 'Python Histogram defines ' + parsedBuckets + ' buckets (> 20) — emits ' + (parsedBuckets + 2) + ' series/combo.', { isHistogram: true, bucketCount: parsedBuckets });
+            continue;
+          }
+          const cleanArg = a.replace(/^(?:labelnames|labels)\s*=\s*/i, '');
+          if (cleanArg.startsWith('[')) inspectContainer(cleanArg, m.index, 'prometheus', false, histMeta);
+        }
+      }
+
+      if (language === 'go' && args.length >= 1) {
+        if (kind === 'Histogram' && parsedBuckets && parsedBuckets > 20) {
+          emit('MG009', m.index, 'prometheus', parsedBuckets + ' buckets', 'Go Histogram defines ' + parsedBuckets + ' buckets (> 20) — emits ' + (parsedBuckets + 2) + ' series/combo.', { isHistogram: true, bucketCount: parsedBuckets });
+        }
+        if (args.length >= 2) {
+          const sm = args[1].match(/\[\]string\s*\{([\s\S]*)\}/);
+          if (sm) inspectContainer('[' + sm[1] + ']', m.index, 'prometheus', false, histMeta);
+        }
+      }
+    }
+
+    // PASS 2: OTel & express-prom-bundle
+    const otelCreateRe = /\b(?:meter|getMeter\([^)]*\))\.(?:createCounter|createHistogram|createUpDownCounter|createObservableGauge|create_counter|create_histogram|Int64Counter|Float64Histogram)\s*\(/g;
+    while ((m = otelCreateRe.exec(cleanCode)) !== null) {
+      const openIdx = cleanCode.indexOf('(', m.index);
+      const blk = extractBalanced(cleanCode, openIdx, '(', ')');
+      if (!blk) continue;
+      const args = splitTopLevel(blk.text.slice(1, -1));
+      if (isInsideHandlerOrLoop(cleanCode, m.index)) {
+        emit('MG006', m.index, 'opentelemetry', m[0].slice(0, 40), 'OpenTelemetry metric instrument created inside a request handler or loop — instantiate once at module scope.');
+      }
+      if (args[0] && (/`[^`]*\$\{/.test(args[0]) || /^f['"]/.test(args[0]) || /\+/.test(args[0]))) {
+        emit('MG003', m.index, 'opentelemetry', args[0].slice(0, 50), 'Dynamic expression used as OpenTelemetry metric name.');
+      }
+    }
+
+    const mpRe = /\bnew\s+MeterProvider\s*\(/g;
+    while ((m = mpRe.exec(cleanCode)) !== null) {
+      const blk = extractBalanced(cleanCode, cleanCode.indexOf('(', m.index), '(', ')');
+      if (blk && !/\b(?:views|cardinalityLimit)\b/.test(blk.text)) {
+        emit('MG010', m.index, 'opentelemetry', 'new MeterProvider(...)', 'OpenTelemetry MeterProvider has no views or cardinalityLimit configured — silent otel.metric.overflow risk above 2,000 series.');
+      }
+    }
+
+    const epbRe = /\b(?:promBundle|expressPromBundle)\s*\(/g;
+    while ((m = epbRe.exec(cleanCode)) !== null) {
+      const blk = extractBalanced(cleanCode, cleanCode.indexOf('(', m.index), '(', ')');
+      if (blk && /includePath\s*:\s*true/.test(blk.text) && !/\bnormalizePath\b/.test(blk.text)) {
+        emit('MG014', m.index, 'prometheus', 'express-prom-bundle(includePath: true)', 'express-prom-bundle enables includePath: true without normalizePath — raw URLs with IDs explode cardinality.');
+      }
+    }
+
+    // PASS 3: Metric calls
+    const metricVars = new Set(['statsd', 'dogstatsd', 'ddStatsd', 'metrics', 'metricsLogger', 'counter', 'histogram', 'gauge', 'summary', 'meter']);
+    const declRe = /(?:const|let|var)\s+([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*(?:new\s+(?:[A-Za-z_$][\w$]*\.)?(?:Counter|Histogram|Gauge|Summary|StatsD|DogStatsD)|[A-Za-z_$][\w$.]*\.(?:createCounter|createHistogram|createUpDownCounter)|createMetricsLogger)\s*\(/g;
+    while ((m = declRe.exec(cleanCode)) !== null) metricVars.add(m[1]);
+    const pyDeclRe = /^[\t ]*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:Counter|Histogram|Gauge|Summary|meter\.create_counter|meter\.create_histogram)\s*\(/gm;
+    while ((m = pyDeclRe.exec(cleanCode)) !== null) metricVars.add(m[1]);
+    const goDeclRe = /\b(?:var\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::=|=)\s*(?:promauto|prometheus)\.New(?:Counter|Histogram|Gauge|Summary)(?:Vec)?\s*\(/g;
+    while ((m = goDeclRe.exec(cleanCode)) !== null) metricVars.add(m[1]);
+
+    const callRe = /\b([A-Za-z_$][A-Za-z0-9_$.]*)\.(inc|dec|set|observe|labels|startTimer|add|record|increment|decrement|gauge|histogram|distribution|timing|count|WithLabelValues|With)\s*\(/g;
+    while ((m = callRe.exec(cleanCode)) !== null) {
+      const fullTarget = m[1];
+      const method = m[2];
+      const rootVar = fullTarget.split('.')[0];
+      const isSentry = /^Sentry\.metrics$/i.test(fullTarget);
+      const isDd = /statsd|dogstatsd|dd\.metrics|metricsClient/i.test(fullTarget);
+      const isKnown = metricVars.has(rootVar) || /counter|histogram|gauge|summary|metric|latency|duration|requests|errors|meter/i.test(fullTarget);
+      if (!isSentry && !isDd && !isKnown) continue;
+
+      const blk = extractBalanced(cleanCode, cleanCode.indexOf('(', m.index), '(', ')');
+      if (!blk) continue;
+      const args = splitTopLevel(blk.text.slice(1, -1));
+      if (!args.length) continue;
+
+      const sdkHint = isSentry ? 'sentry' : isDd ? 'datadog' : (method === 'add' || method === 'record') ? 'opentelemetry' : 'prometheus';
+      const callHistMeta = histogramVars.has(rootVar)
+        ? histogramVars.get(rootVar)
+        : (sdkHint === 'prometheus' && (method === 'observe' || method === 'startTimer') && !summaryVars.has(rootVar)
+          ? { isHistogram: true, bucketCount: DEFAULT_PROMETHEUS_HISTOGRAM_BUCKETS }
+          : null);
+
+      if (isDd && method === 'histogram') {
+        emit('MG007', m.index, 'datadog', fullTarget + '.histogram(...)', 'Datadog DogStatsD .histogram() creates 5-6 billable sub-metrics per host/tag set. Use .distribution() instead.');
+      }
+      if (isDd || isSentry) {
+        const na = args[0];
+        if (/`[^`]*\$\{/.test(na) || /^f['"]/.test(na) || /\+/.test(na)) {
+          emit('MG003', m.index, sdkHint, na.slice(0, 50), 'Dynamic expression (' + na.slice(0, 50) + ') used as metric name in ' + fullTarget + '.' + method + '().');
+        }
+      }
+
+      for (let ai = 0; ai < args.length; ai++) {
+        const a = args[ai];
+        if ((isDd || isSentry) && ai === 0) continue;
+        if ((method === 'add' || method === 'record') && ai === 0) continue;
+
+        const sentryTags = a.match(/\btags\s*:\s*(\{[\s\S]*\}|\[[\s\S]*\])/);
+        if (sentryTags) { inspectContainer(sentryTags[1], m.index, sdkHint, false, callHistMeta); continue; }
+        const namedBag = a.match(/^(?:tags|attributes|labels)\s*=\s*(\{[\s\S]*\}|\[[\s\S]*\])$/);
+        if (namedBag) { inspectContainer(namedBag[1], m.index, sdkHint, false, callHistMeta); continue; }
+
+        if ((a.startsWith('{') && a.endsWith('}')) || (a.startsWith('[') && a.endsWith(']')) || /^(?:attribute|label)\./.test(a) || /^prometheus\.Labels\s*\{/.test(a) || /^[A-Za-z_][A-Za-z0-9_]*\s*=/.test(a)) {
+          inspectContainer(a, m.index, sdkHint, false, callHistMeta);
+        } else if (method === 'labels' || method === 'WithLabelValues') {
+          inspectEntry({ kind: 'valueOnly', key: 'arg' + (ai + 1), value: a }, m.index, sdkHint, false, callHistMeta);
+        }
+      }
+    }
+
+    // PASS 4: CloudWatch EMF & PutMetricData
+    const cwDimRe = /\b(?:putDimensions|setDimensions|put_dimensions|set_dimensions)\s*\(/g;
+    while ((m = cwDimRe.exec(cleanCode)) !== null) {
+      const blk = extractBalanced(cleanCode, cleanCode.indexOf('(', m.index), '(', ')');
+      if (!blk) continue;
+      for (const a of splitTopLevel(blk.text.slice(1, -1))) {
+        if (a.startsWith('{') && a.endsWith('}')) inspectContainer(a, m.index, 'cloudwatch', true, null);
+      }
+    }
+    const cwSdkRe = /\bDimensions\s*[:=]\s*\[/g;
+    while ((m = cwSdkRe.exec(cleanCode)) !== null) {
+      const blk = extractBalanced(cleanCode, cleanCode.indexOf('[', m.index), '[', ']');
+      if (!blk) continue;
+      const items = splitTopLevel(blk.text.slice(1, -1));
+      if (items.length >= 6) {
+        emit('MG008', m.index, 'cloudwatch', items.length + ' CloudWatch Dimensions', 'AWS CloudWatch MetricData defines ' + items.length + ' Dimensions (>= 6).', { labelCount: items.length });
+      }
+      for (const item of items) {
+        const nm = item.match(/['"]?Name['"]?\s*:\s*['"]([^'"]+)['"]/);
+        const vm = item.match(/['"]?Value['"]?\s*:\s*([^,}\n]+)/);
+        if (nm) inspectEntry({ kind: 'kv', key: nm[1], value: vm ? vm[1].trim() : '' }, m.index, 'cloudwatch', true, null);
+      }
+    }
+
+    findings.sort((a, b) => ((SEVERITY_ORDER[b.severity] || 0) - (SEVERITY_ORDER[a.severity] || 0)) || (a.line - b.line) || a.ruleId.localeCompare(b.ruleId));
+
+    const totalSeries = findings.reduce((acc, f) => acc + f.impact.estimatedSeries, 0);
+    const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
+    findings.forEach((f) => { bySeverity[f.severity] = (bySeverity[f.severity] || 0) + 1; });
+
+    return {
+      sdks,
+      findings,
+      totalSeries,
+      ddUsd: roundUsd(totalSeries * VENDOR_RATES.datadogPerSeriesUsd),
+      cwUsd: calcCloudWatchMonthlyUsd(totalSeries),
+      bySeverity,
+    };
+  }
+
+  function buildRuntimeGuardrails(findings) {
+    const SAFE_LABEL_RE = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+    const labelRules = new Set(['MG001', 'MG002', 'MG004', 'MG011', 'MG012', 'MG013', 'MG015']);
+    const detectedSet = new Set();
+    for (const f of findings) {
+      if (!labelRules.has(f.ruleId)) continue;
+      const cands = [f.labelKey, f.meta && f.meta.labelKey, String(f.evidence || '').split(/[=:]/)[0].trim()].filter(Boolean);
+      for (const c of cands) {
+        const cleaned = String(c).replace(/^['"`]|['"`]$/g, '').trim();
+        if (cleaned && !/^arg\d+$/i.test(cleaned) && SAFE_LABEL_RE.test(cleaned)) {
+          detectedSet.add(cleaned);
+          break;
+        }
+      }
+    }
+    const usedFallback = detectedSet.size === 0;
+    const offendingLabels = usedFallback
+      ? ['user_id', 'request_id', 'session_id', 'email', 'url', 'user_agent']
+      : Array.from(detectedSet).sort((a, b) => a.localeCompare(b));
+    const lowerOff = new Set(offendingLabels.map((l) => l.toLowerCase()));
+    const allowlistKeys = ['service', 'env', 'method', 'route', 'status_class', 'tier'].filter((k) => !lowerOff.has(k));
+    if (!allowlistKeys.length) allowlistKeys.push('service', 'env', 'status_class');
+
+    const escRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = '^(' + offendingLabels.map(escRegex).join('|') + ')$';
+    const suspectList = offendingLabels.join(', ');
+
+    const prom = [
+      '# Prometheus scrape_configs -> metric_relabel_configs',
+      '# Drops ' + (usedFallback ? 'common high-cardinality' : 'detected offending') + ' labels before TSDB ingestion (' + suspectList + ')',
+      'metric_relabel_configs:',
+      '  - action: labeldrop',
+      "    regex: '" + regex + "'",
+    ].join('\n');
+
+    const otel = [
+      '// OpenTelemetry Metrics SDK View — strict attributeKeys allowlist',
+      '// Automatically strips offending labels (' + suspectList + ') at aggregation time',
+      "import { MeterProvider, View } from '@opentelemetry/sdk-metrics';",
+      '',
+      'export const meterProvider = new MeterProvider({',
+      '  views: [',
+      '    new View({',
+      "      instrumentName: '*',",
+      '      attributeKeys: [' + allowlistKeys.map((k) => "'" + k + "'").join(', ') + '],',
+      '      aggregationCardinalityLimit: 2000, // OTel spec cardinalityLimit',
+      '    }),',
+      '  ],',
+      '});',
+    ].join('\n');
+
+    const alert = [
+      '# Prometheus Alerting Rules — scrape-target cardinality guardrails',
+      'groups:',
+      '  - name: metricguard-cardinality-guardrails',
+      '    rules:',
+      '      - alert: HighScrapeTargetCardinality',
+      '        expr: scrape_samples_scraped > 10000',
+      '        for: 5m',
+      '        labels:',
+      '          severity: warning',
+      '          team: observability-finops',
+      '        annotations:',
+      '          summary: "Scrape target {{ $labels.job }} ({{ $labels.instance }}) exceeded 10000 samples"',
+      '          description: "Target exposes {{ $value }} samples/scrape. Audit offending labels (' + suspectList + ') before TSDB OOM or billing spike."',
+      '      - alert: ScrapeCardinalitySpike',
+      '        expr: (scrape_samples_scraped / (scrape_samples_scraped offset 1h > 0)) > 2 and scrape_samples_scraped > 2000',
+      '        for: 5m',
+      '        labels:',
+      '          severity: critical',
+      '          team: observability-finops',
+      '        annotations:',
+      '          summary: "Scrape target {{ $labels.job }} cardinality doubled in 1h"',
+      '          description: "scrape_samples_scraped jumped >2x vs 1h ago (now {{ $value }} samples). Apply labeldrop guardrail."',
+    ].join('\n');
+
+    return { offendingLabels, usedFallback, prom, otel, alert };
+  }
+
+  /* =========================================================================
+   * 6. PRELOADED CODE SNIPPETS & TAB 2 UI BINDINGS
+   * ========================================================================= */
+  const CODE_SNIPPETS = {
+    'prom-otel': {
+      lang: 'javascript',
+      code: [
+        "import express from 'express';",
+        "import promClient from 'prom-client';",
+        "import promBundle from 'express-prom-bundle';",
+        "import { metrics } from '@opentelemetry/api';",
+        "import { MeterProvider } from '@opentelemetry/sdk-metrics';",
+        '',
+        '// MG010: MeterProvider missing views / cardinalityLimit',
+        'const provider = new MeterProvider({});',
+        "const meter = metrics.getMeter('billing-api');",
+        '',
+        '// MG014: express-prom-bundle includePath without normalizePath',
+        'const app = express();',
+        'app.use(promBundle({ includeMethod: true, includePath: true }));',
+        '',
+        '// MG001 + MG009 (30 buckets + 2 [_sum, _count] = 32 series/combo) + MG016',
+        'const httpLatency = new promClient.Histogram({',
+        "  name: 'httpLatencyMs',",
+        "  help: 'HTTP latency histogram with 30 buckets',",
+        "  labelNames: ['method', 'request_id'],",
+        '  buckets: promClient.linearBuckets(5, 5, 30),',
+        '});',
+        '',
+        "app.get('/invoices/:invoiceId', (req, res) => {",
+        '  // MG006: instrument instantiated inside request handler',
+        "  const perReq = meter.createCounter('invoice_views_total');",
+        '  perReq.add(1, { invoice_id: req.params.invoiceId, route: req.url });',
+        '  httpLatency.observe({ method: req.method, request_id: req.id }, 25);',
+        '  res.json({ ok: true });',
+        '});',
+      ].join('\n'),
+    },
+    'datadog-sentry': {
+      lang: 'javascript',
+      code: [
+        "import express from 'express';",
+        "import StatsD from 'hot-shots';",
+        "import * as Sentry from '@sentry/node';",
+        '',
+        'const app = express();',
+        "const dogstatsd = new StatsD({ prefix: 'checkout.' });",
+        '',
+        "app.post('/api/v1/orders/:id', async (req, res) => {",
+        '  const userId = req.user.id;',
+        '  try {',
+        '    // MG007 (.histogram 5x-6x) + MG001 (user_id) + MG002 (req.originalUrl) + MG012 (User-Agent)',
+        "    dogstatsd.histogram('api.latency', 142, [",
+        '      `user_id:${userId}`,',
+        '      `path:${req.originalUrl}`,',
+        "      `ua:${req.headers['user-agent']}`,",
+        '    ]);',
+        '',
+        '    // MG003 (dynamic metric name) + MG015 (PII email) + MG013 (Date.now)',
+        '    dogstatsd.increment(`orders.created.${userId}`, 1, {',
+        '      email: req.user.email,',
+        '      created_at: Date.now(),',
+        '    });',
+        '',
+        '    // MG005 (spread) + MG008 (>= 6 dimensions)',
+        "    Sentry.metrics.increment('checkout.attempt', 1, {",
+        '      tags: { ...req.query, service: "checkout", env: "prod", region: "us-east-1", currency: "USD", tier: "pro", channel: "web" },',
+        '    });',
+        '    res.status(200).json({ ok: true });',
+        '  } catch (err) {',
+        '    // MG004: unbounded err.message in metric label',
+        "    dogstatsd.increment('checkout.failed', 1, { reason: err.message });",
+        '    res.status(500).json({ ok: false });',
+        '  }',
+        '});',
+      ].join('\n'),
+    },
+    'python-cw': {
+      lang: 'python',
+      code: [
+        'from aws_embedded_metrics import metric_scope',
+        'from prometheus_client import Counter',
+        '',
+        '# MG001: unbounded user_id in Python Prometheus Counter',
+        "orders_total = Counter('python_orders_total', 'Orders processed', ['user_id', 'status'])",
+        '',
+        '@metric_scope',
+        'def lambda_handler(event, context, metrics):',
+        "    user_id = event['user_id']",
+        "    order_id = event['order_id']",
+        '    # MG011: AWS CloudWatch EMF unbounded dimensions ($0.30/custom metric/mo)',
+        '    metrics.put_dimensions({',
+        "        'Service': 'fulfillment',",
+        "        'user_id': user_id,",
+        "        'order_id': order_id,",
+        '    })',
+        "    metrics.put_metric('OrderLatency', 120, 'Milliseconds')",
+        "    orders_total.labels(user_id=user_id, status='ok').inc()",
+      ].join('\n'),
+    },
+    'go-prom': {
+      lang: 'go',
+      code: [
+        'package main',
+        '',
+        'import (',
+        '\t"net/http"',
+        '\t"github.com/prometheus/client_golang/prometheus"',
+        '\t"github.com/prometheus/client_golang/prometheus/promauto"',
+        ')',
+        '',
+        '// MG001: Go Prometheus CounterVec with unbounded session_id label',
+        'var reqCounter = promauto.NewCounterVec(prometheus.CounterOpts{',
+        '\tName: "go_http_requests_total",',
+        '\tHelp: "Total HTTP requests",',
+        '}, []string{"method", "session_id"})',
+        '',
+        'func handler(w http.ResponseWriter, r *http.Request) {',
+        '\t// MG002: Raw r.URL.Path passed to WithLabelValues',
+        '\treqCounter.WithLabelValues(r.Method, r.URL.Path).Inc()',
+        '\tw.WriteHeader(http.StatusOK)',
+        '}',
+      ].join('\n'),
+    },
+    clean: {
+      lang: 'javascript',
+      code: [
+        "import express from 'express';",
+        "import promClient from 'prom-client';",
+        "import StatsD from 'hot-shots';",
+        "import { metrics } from '@opentelemetry/api';",
+        "import { MeterProvider, View } from '@opentelemetry/sdk-metrics';",
+        "import { createMetricsLogger } from 'aws-embedded-metrics';",
+        '',
+        'const provider = new MeterProvider({',
+        "  views: [new View({ instrumentName: 'http_requests_total', attributeKeys: ['method', 'route', 'status_class'] })],",
+        '});',
+        "const meter = metrics.getMeter('checkout-service');",
+        "const otelReqCounter = meter.createCounter('checkout_requests_total');",
+        '',
+        'const promDuration = new promClient.Histogram({',
+        "  name: 'checkout_request_duration_seconds',",
+        "  help: 'Bounded SLO latency histogram',",
+        "  labelNames: ['method', 'route', 'status_class'],",
+        '  buckets: [0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5],',
+        '});',
+        '',
+        "const dogstatsd = new StatsD({ prefix: 'checkout.' });",
+        'const app = express();',
+        '',
+        "app.get('/api/v1/orders/:id', async (req, res) => {",
+        "  const route = req.route?.path || '/unmatched';",
+        "  otelReqCounter.add(1, { method: 'GET', route, status_class: '2xx' });",
+        "  promDuration.observe({ method: 'GET', route, status_class: '2xx' }, 0.08);",
+        "  dogstatsd.distribution('api.latency', 80, { route, status_class: '2xx', env: 'prod' });",
+        '  const emf = createMetricsLogger();',
+        "  emf.setDimensions({ Service: 'checkout', Stage: 'prod' });",
+        "  emf.setProperty('userId', req.user.id); // High-cardinality ID safely in EMF log property",
+        "  emf.putMetric('ProcessedOrders', 1);",
+        '  res.status(200).json({ ok: true });',
+        '});',
+      ].join('\n'),
+    },
+  };
+
+  const elCodeInput = document.getElementById('code-input');
+  const elLintLang = document.getElementById('lint-lang');
+  const elLintScale = document.getElementById('lint-scale');
+  const elBtnRunLint = document.getElementById('btn-run-lint');
+  const elLintSdks = document.getElementById('lint-sdks');
+  const elLintSevSummary = document.getElementById('lint-sev-summary');
+  const elLsCount = document.getElementById('ls-count');
+  const elLsSeries = document.getElementById('ls-series');
+  const elLsDd = document.getElementById('ls-dd');
+  const elLsCw = document.getElementById('ls-cw');
+  const elFindingsContainer = document.getElementById('findings-container');
+  const elGrSourceNote = document.getElementById('gr-source-note');
+  const elGrOffendingPills = document.getElementById('gr-offending-pills');
+  const elGrCode = document.getElementById('gr-code');
+  const elBtnCopyGr = document.getElementById('btn-copy-gr');
+  const elBtnCopyGrAll = document.getElementById('btn-copy-gr-all');
+
+  let currentGuardrails = buildRuntimeGuardrails([]);
+  let activeGrTab = 'prom';
+
+  function renderGuardrailsView() {
+    elGrSourceNote.textContent = currentGuardrails.usedFallback
+      ? 'Clean scan — showing defensive starter guardrails'
+      : 'Tailored to ' + currentGuardrails.offendingLabels.length + ' detected offending label(s)';
+    elGrOffendingPills.innerHTML = currentGuardrails.offendingLabels
+      .map((l) => '<span class="gr-label-pill">' + escapeHtml(l) + '</span>')
+      .join('');
+    elGrCode.textContent = currentGuardrails[activeGrTab] || currentGuardrails.prom;
+  }
+
+  function runBrowserLinter() {
+    const code = elCodeInput.value || '';
+    const lang = elLintLang.value || 'javascript';
+    const scale = elLintScale.value || 'startup';
+    const res = scanSourceBrowser(code, lang, scale);
+
+    elLintSdks.textContent = 'SDKs detected: ' + (res.sdks.length ? res.sdks.join(', ') : 'none (paste Prom/OTel/Datadog/CloudWatch/Sentry code)');
+    elLsCount.textContent = String(res.findings.length);
+    elLsCount.style.color = res.findings.length > 0 ? '#fb7185' : '#34d399';
+    elLsSeries.textContent = fmtInt(res.totalSeries);
+    elLsDd.textContent = fmtUsdCompact(res.ddUsd);
+    elLsCw.textContent = fmtUsdCompact(res.cwUsd);
+    elLintSevSummary.textContent =
+      'Crit ' + res.bySeverity.critical + ' · High ' + res.bySeverity.high + ' · Med ' + res.bySeverity.medium + ' · Low ' + res.bySeverity.low;
+
+    if (res.findings.length === 0) {
+      elFindingsContainer.innerHTML =
+        '<div class="clean-pass">' +
+          '<strong>PASS &mdash; 0 High-Cardinality Hazards Detected</strong>' +
+          (res.sdks.length
+            ? 'All metric instrumentation across ' + escapeHtml(res.sdks.join(', ')) + ' uses bounded labels and safe histogram/provider patterns.'
+            : 'No metric SDK calls detected yet. Pick a preset snippet above or paste Prometheus, OpenTelemetry, Datadog, CloudWatch, or Sentry code.') +
+        '</div>';
+    } else {
+      elFindingsContainer.innerHTML = res.findings.map((f, idx) => {
+        const histLine = f.impact.histogramMath
+          ? '<div style="font-family:var(--font-mono);font-size:11px;color:#fda4af;margin-top:4px">Histogram Math: ' + escapeHtml(f.impact.histogramMath.formula) + '</div>'
+          : '';
+        const subBox = f.boundedSubstitute
+          ? '<div class="fix-box">' +
+              '<div class="fix-head">' +
+                '<span>Bounded Substitute: ' + escapeHtml(f.boundedSubstitute.detectedLabel + ' -> ' + f.boundedSubstitute.replacementLabel) + '</span>' +
+                '<button type="button" class="btn-mini" data-fix-idx="' + idx + '">Copy Fix</button>' +
+              '</div>' +
+              '<div>' + escapeHtml(f.boundedSubstitute.summary) + '</div>' +
+              '<pre class="code-pre" style="margin-top:6px">' + escapeHtml(f.boundedSubstitute.snippet) + '</pre>' +
+            '</div>'
+          : '<div class="fix-box"><div class="fix-head"><span>Remediation</span></div><div>' + escapeHtml(f.remediation) + '</div></div>';
+
+        return (
+          '<article class="finding-card sev-' + escapeHtml(f.severity) + '">' +
+            '<div class="finding-top">' +
+              '<div class="finding-badges">' +
+                '<span class="sev-badge ' + escapeHtml(f.severity) + '">' + escapeHtml(f.severity) + '</span>' +
+                '<span class="rule-chip">' + escapeHtml(f.ruleId) + '</span>' +
+                '<span class="sdk-chip">L' + f.line + ' &middot; ' + escapeHtml(f.sdk) + '</span>' +
+              '</div>' +
+              '<span class="impact-pill">~' + escapeHtml(fmtInt(f.impact.estimatedSeries)) + ' series &middot; DD ' + escapeHtml(fmtUsdCompact(f.impact.datadogMonthlyUsd)) + '/mo</span>' +
+            '</div>' +
+            '<div class="finding-msg">' + escapeHtml(f.message) + '</div>' +
+            (f.snippet ? '<pre class="code-pre">' + escapeHtml(f.snippet) + '</pre>' : '') +
+            histLine +
+            subBox +
+          '</article>'
+        );
+      }).join('');
+
+      elFindingsContainer.querySelectorAll('[data-fix-idx]').forEach((btn) => {
+        const i = Number(btn.getAttribute('data-fix-idx'));
+        const f = res.findings[i];
+        if (f && f.boundedSubstitute) {
+          btn.addEventListener('click', () => copyText(f.boundedSubstitute.snippet, btn, 'Copy Fix'));
+        }
+      });
+    }
+
+    currentGuardrails = buildRuntimeGuardrails(res.findings);
+    renderGuardrailsView();
+  }
+
+  function loadSnippet(key) {
+    const s = CODE_SNIPPETS[key];
+    if (!s) return;
+    elLintLang.value = s.lang;
+    elCodeInput.value = s.code;
+    document.querySelectorAll('#panel-linter .preset-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-snippet') === key);
+    });
+    runBrowserLinter();
+  }
+
+  document.querySelectorAll('#panel-linter .preset-btn').forEach((btn) => {
+    btn.addEventListener('click', () => loadSnippet(btn.getAttribute('data-snippet')));
+  });
+
+  elBtnRunLint.addEventListener('click', runBrowserLinter);
+  elLintLang.addEventListener('change', runBrowserLinter);
+  elLintScale.addEventListener('change', runBrowserLinter);
+
+  let lintTimer = null;
+  elCodeInput.addEventListener('input', () => {
+    document.querySelectorAll('#panel-linter .preset-btn').forEach((b) => b.classList.remove('active'));
+    window.clearTimeout(lintTimer);
+    lintTimer = window.setTimeout(runBrowserLinter, 200);
+  });
+
+  document.querySelectorAll('.gr-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      activeGrTab = tab.getAttribute('data-gr');
+      document.querySelectorAll('.gr-tab').forEach((t) => t.classList.toggle('active', t === tab));
+      renderGuardrailsView();
+    });
+  });
+
+  elBtnCopyGr.addEventListener('click', () => {
+    copyText(elGrCode.textContent, elBtnCopyGr, 'Copy Active Guardrail');
+  });
+  elBtnCopyGrAll.addEventListener('click', () => {
+    const all = [
+      '# [1/3] Prometheus metric_relabel_configs (action: labeldrop)',
+      currentGuardrails.prom,
+      '',
+      '// [2/3] OpenTelemetry SDK View (attributeKeys allowlist)',
+      currentGuardrails.otel,
+      '',
+      '# [3/3] Prometheus Scrape-Target Cardinality Alert Rule',
+      currentGuardrails.alert,
+    ].join('\n');
+    copyText(all, elBtnCopyGrAll, 'Copy All 3 Guardrails');
+  });
+
+  // Initialize both tabs
+  applyCalcPreset('ecommerce');
+  loadSnippet('prom-otel');
+})();
+</script>
+</body>
+</html>

@@ -673,3 +673,45 @@ test('16. Go & Python Prometheus Histograms apply exact combos x (buckets + 2) m
   const goImpact = estimateFindingImpact(goMg009, 'startup');
   assert.equal(goImpact.estimatedSeries, 60 * (24 + 2)); // 1,560
 });
+
+test('17. GitHub Pages playground (docs/index.html) is zero-CDN, leak-free, checkout-wired, and excluded from npm pack', () => {
+  const docsDir = path.join(PKG_ROOT, 'docs');
+  const indexPath = path.join(docsDir, 'index.html');
+  const nojekyllPath = path.join(docsDir, '.nojekyll');
+
+  assert.equal(fs.existsSync(indexPath), true, 'Missing docs/index.html');
+  assert.equal(fs.existsSync(nojekyllPath), true, 'Missing docs/.nojekyll');
+
+  // Ensure package.json "files" NEVER includes docs/ (preserves Pack 68 20-file npm parity)
+  const pkg = JSON.parse(fs.readFileSync(path.join(PKG_ROOT, 'package.json'), 'utf8'));
+  assert.ok(!pkg.files.some((f) => /^docs\b/i.test(f)), 'docs/ must NOT be in package.json "files"');
+
+  const html = fs.readFileSync(indexPath, 'utf8');
+  assert.ok(html.startsWith('<!DOCTYPE html>'), 'docs/index.html must start with <!DOCTYPE html>');
+  assert.ok(html.includes('href="data:image/svg+xml,'), 'docs/index.html must include inline SVG favicon');
+
+  // Zero external CDNs or network asset dependencies
+  assert.ok(!/<script[^>]+src=/i.test(html), 'Zero external script tags allowed in docs/index.html');
+  assert.ok(!/<link[^>]+href=["']https?:/i.test(html), 'Zero external stylesheet/font links allowed in docs/index.html');
+  assert.ok(!/fonts\.googleapis|cdn\.jsdelivr|unpkg\.com|cdnjs\.cloudflare|tailwindcss\.com/i.test(html), 'Zero external CDN URLs allowed');
+  assert.ok(!/url\(\s*['"]?https?:/i.test(html), 'Zero external CSS url() allowed');
+  assert.ok(!/\.\.\/src\//.test(html), 'Zero ../src/ path escapes allowed in docs/index.html');
+
+  // Zero secrets, placeholders, or local paths
+  const privKeyRe = new RegExp(`BEGIN (?:EC |RSA )?PRIVATE ${'KEY'}`);
+  assert.ok(!privKeyRe.test(html), 'Private key leaked in docs/index.html');
+  assert.ok(!/MG1\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{40,}/.test(html), 'Signed license token leaked in docs/index.html');
+  assert.ok(!/[A-Za-z]:\\\\Users\\\\|[dDcC]:\\\\/.test(html), 'Local Windows path leaked in docs/index.html');
+  assert.ok(!/\b(?:TODO|FIXME|PLACEHOLDER|lorem ipsum)\b/i.test(html), 'Unfinished placeholder found in docs/index.html');
+
+  // Exact v1.1.0 interactive math, guardrails, and live Pro checkout links
+  assert.ok(html.includes('https://github.com/Maffiay/metricguard'), 'Missing GitHub repo link');
+  assert.ok(html.includes('https://mbd.pub/o/bread/YZaZmZ1ubQ=='), 'Missing Single Tool Pro ¥108 checkout link');
+  assert.ok(html.includes('https://mbd.pub/o/bread/YZaZmZ1vZA=='), 'Missing All-5 DevOps Suite ¥198 checkout link');
+  assert.ok(html.includes('yao542223031@gmail.com'), 'Missing PayPal/invoice email');
+  assert.ok(html.includes('otel.metric.overflow=true'), 'Missing OTel overflow warning');
+  assert.ok(html.includes('metric_relabel_configs:'), 'Missing Prometheus labeldrop guardrail');
+  assert.ok(html.includes('action: labeldrop'), 'Missing action: labeldrop');
+  assert.ok(html.includes('attributeKeys:'), 'Missing OTel View attributeKeys guardrail');
+  assert.ok(html.includes('scrape_samples_scraped'), 'Missing scrape_samples_scraped alert rule');
+});

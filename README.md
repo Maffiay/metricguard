@@ -5,6 +5,9 @@
 [![Node >= 20](https://img.shields.io/badge/node-%3E%3D20.0.0-brightgreen.svg)](https://nodejs.org)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-blue.svg)](./package.json)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](./LICENSE)
+[![Live Playground](https://img.shields.io/badge/live%20playground-interactive%20demo-0ea5e9.svg)](https://maffiay.github.io/metricguard/)
+
+> **Try it live in 3 seconds (no install, 100% client-side):** [**MetricGuard Interactive Playground & Cardinality Bill Explosion Calculator**](https://maffiay.github.io/metricguard/) — simulate exact Prometheus `combos × (buckets + 2)` / Datadog / AWS CloudWatch / Grafana Cloud bills, lint JS/TS/Python/Go snippets in-browser, and copy-paste `--guardrails` YAML.
 
 **MetricGuard** is a **zero-dependency, 100% offline** static analysis & observability FinOps CLI linter that scans your source code *before merge* to catch high-cardinality metric explosions across:
 
